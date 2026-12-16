@@ -1,4 +1,5 @@
 //! Workspace-scoped conversations. Only the authenticated account crosses the API boundary.
+mod members;
 use super::begin_scope;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -70,7 +71,7 @@ impl<'a> Workspace<'a> {
         if !visible {
             return Err(Error::Invisible);
         }
-        let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',c.id,'title',c.title,'kind',c.kind,'archived',c.archived,
+        let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',c.id,'title',c.title,'kind',c.kind,'archived',c.archived,'direct_members',c.direct_members,
             'joined',EXISTS(SELECT FROM slook.participant p WHERE (p.org_id,p.conversation_id)=(c.org_id,c.id)))
             FROM slook.conversation c WHERE c.org_id=$1 AND c.workspace_id=$2 ORDER BY c.id")
             .bind(self.org()).bind(self.id()).fetch_all(&mut *tx).await?;
@@ -141,6 +142,8 @@ impl<'a> Workspace<'a> {
         let kind = match kind.as_str() {
             "public_channel" => ConversationKind::PublicChannel,
             "private_channel" => ConversationKind::PrivateChannel,
+            "direct" => ConversationKind::Direct,
+            "group_direct" => ConversationKind::GroupDirect,
             _ => return Err(Error::Invisible),
         };
         let channel = Conversation {

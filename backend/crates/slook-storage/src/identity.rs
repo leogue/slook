@@ -229,6 +229,13 @@ impl IdentityStore {
         Ok(token)
     }
 
+    pub async fn require_recent(&self, token: &Token) -> Result<AccountId> {
+        let mut tx = self.pool.begin().await?;
+        let (account, _) = self.fresh_account(&mut tx, &token.digest()).await?;
+        tx.commit().await?;
+        account.try_into().map_err(|_| Error::Unavailable)
+    }
+
     pub async fn authenticate(&self, token: &Token) -> Result<AccountId> {
         let account=sqlx::query_scalar::<_,Uuid>("UPDATE identity.session s SET last_used_at=clock_timestamp()
             FROM identity.account a, identity.passkey k WHERE s.digest=$1 AND a.id=s.account_id AND a.state='active'

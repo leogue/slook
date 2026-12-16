@@ -52,6 +52,29 @@ async fn posts_replies_revisions_and_revocation() {
         Err(Error::Invisible)
     );
     assert_eq!(other.changes(private, 0).await, Err(Error::Invisible));
+    assert!(bob.channel_member(private, key(10), true).await.is_err());
+    alice.channel_member(private, key(10), true).await.unwrap();
+    assert_eq!(bob.messages(private, 0, None, None).await.unwrap().len(), 1);
+    alice.channel_member(private, key(10), false).await.unwrap();
+    assert_eq!(bob.changes(private, 0).await, Err(Error::Invisible));
+    assert!(other.direct(&[key(10)]).await.is_err());
+    assert!(alice.direct(&[ACTOR]).await.is_err());
+    assert!(alice.direct(&[key(10), key(10)]).await.is_err());
+    let direct = alice.direct(&[key(10)]).await.unwrap();
+    assert_eq!(bob.direct(&[ACTOR]).await.unwrap(), direct);
+    assert_eq!(
+        alice.channel_member(direct, key(10), false).await,
+        Err(Error::Invisible)
+    );
+    assert_eq!(
+        other.messages(direct, 0, None, None).await,
+        Err(Error::Invisible)
+    );
+    alice
+        .post(direct, key(19), None, "DM".into())
+        .await
+        .unwrap();
+    assert_eq!(bob.messages(direct, 0, None, None).await.unwrap().len(), 1);
     assert_eq!(
         other
             .post(public, key(11), None, "cross tenant".into())
@@ -113,7 +136,7 @@ async fn posts_replies_revisions_and_revocation() {
         .fetch_one(&mut *tx)
         .await
         .unwrap();
-    assert_eq!(count, 2);
+    assert_eq!(count, 3);
     tx.commit().await.unwrap();
     let mut tx = scope(&owner, A, HUMAN).await;
     let outbox: i64 =
@@ -134,6 +157,8 @@ async fn posts_replies_revisions_and_revocation() {
         Err(Error::Invisible)
     );
     assert_eq!(alice.changes(private, 0).await, Err(Error::Invisible));
+    assert_eq!(alice.members().await, Err(Error::Invisible));
+    assert_eq!(alice.changes(direct, 0).await, Err(Error::Invisible));
     assert_eq!(alice.channels().await, Err(Error::Invisible));
     assert_eq!(alice.create("denied", false).await, Err(Error::Invisible));
     let mut tx = scope(&owner, A, HUMAN).await;
@@ -145,6 +170,11 @@ async fn posts_replies_revisions_and_revocation() {
     tx.commit().await.unwrap();
     assert_eq!(
         alice.messages(private, 0, None, None).await,
+        Err(Error::Invisible)
+    );
+    assert_ne!(alice.direct(&[key(10)]).await.unwrap(), direct);
+    assert_eq!(
+        alice.messages(direct, 0, None, None).await,
         Err(Error::Invisible)
     );
 }
