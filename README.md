@@ -2,7 +2,13 @@
 
 Plateforme de collaboration pour les équipes qui souhaitent quitter Slack sans perdre l’historique, les droits d’accès ni le contexte de leurs décisions.
 
-**État : initialisation du backend.** Le monorepo contient un [workspace Rust](backend/README.md), un [emplacement pour le futur frontend](frontend/README.md), l’infrastructure de développement et les spécifications. La CLI `slook-import inspect` analyse un export Slack public décompressé et produit un rapport JSON agrégé. Elle ne modifie pas les données. L’import en base et le serveur ne sont pas encore implémentés.
+**État : initialisation du backend.** Le monorepo contient un [workspace Rust](backend/README.md), un [emplacement pour le futur frontend](frontend/README.md), l’infrastructure de développement et les spécifications.
+
+- `slook-import inspect` analyse un export Slack public décompressé en lecture seule et produit un rapport JSON agrégé.
+- `slook-domain` définit les règles d’accès des utilisateurs et de préparation des messages.
+- `slook-storage` vérifie l’accès aux espaces dans PostgreSQL.
+
+L’import en base et le serveur HTTP ne sont pas encore implémentés.
 
 ## Démarrage avec Docker Compose
 
@@ -12,7 +18,7 @@ Depuis la racine, avec Docker et Compose v2 ou ultérieur :
 docker compose run --build --rm backend
 ```
 
-Cette commande exécute les contrôles Rust puis quitte. PostgreSQL et pgvector sont facultatifs : voir le [guide backend](backend/README.md).
+Cette commande exécute les contrôles Rust puis quitte. Pour tester les migrations et l’isolation sur PostgreSQL jetable, lancer séparément `sh backend/test-postgres.sh`. Voir le [guide backend](backend/README.md) et le [modèle de sécurité SQL](docs/postgres.md).
 
 ## Premier parcours visé
 
@@ -26,6 +32,7 @@ Le premier livrable est plus petit : un **inspecteur local d’export Slack**, e
 
 - [Guide de lecture et état des choix](docs/README.md)
 - [Vision produit et comparaison des approches](docs/vision.md)
+- [Domaine Rust : identités, espaces et publications](docs/domain.md) · [Tests métier](backend/crates/slook-domain/tests/domain.rs)
 - [Architecture du backend](docs/architecture.md) · [Modèle de données](docs/data-model.md) · [Décisions techniques](docs/decisions.md)
 - [Sécurité](docs/security.md) · [Recherche hybride](docs/search.md) · [Agents](docs/agents.md)
 - [Plan de réalisation et critères de passage](docs/roadmap.md)

@@ -29,3 +29,7 @@ Un agent possède son identité, pas la session du délégant. État de mission 
 ## ADR-007 — Import en deux temps et publication isolée
 
 Écarter l’écriture immédiate dans une organisation en activité. Première cible : organisation neuve, lot préparé invisible, validation explicite puis bascule de visibilité atomique. Stockage temporaire supplémentaire, mais abandon avant publication et rapprochement vérifiable. Les fusions dans un espace déjà actif demandent une politique de conflit distincte.
+
+## ADR-008 — Une organisation, plusieurs espaces explicitement cloisonnés
+
+L’organisation est le tenant PostgreSQL et l’espace est un périmètre de collaboration interne. Un public limité à l’espace évite d’exposer les discussions d’une équipe lors de l’ajout d’un service ou d’une acquisition. L’alternative « une organisation par espace » dupliquerait les acteurs, les politiques et la gestion des accès. Coût : une relation d’adhésion supplémentaire à vérifier, même pour les propriétaires et administrateurs. Premier pilote avec un espace par défaut et chaque conversation dans un seul espace ; les canaux partagés et déplacements de conversations demanderont une nouvelle décision. La [première politique Rust](domain.md) permet d’évaluer ce choix avant le DDL.
