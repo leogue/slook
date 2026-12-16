@@ -1,0 +1,30 @@
+name: CI
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: docker compose --profile db config --quiet
+      - run: docker compose run --build --rm -T backend
+      - name: Check pgvector
+        run: |
+          docker compose up -d --wait db
+          docker compose exec -T db psql -v ON_ERROR_STOP=1 -U slook_dev -d slook -c "SELECT '[1,2]'::vector;"
+      - if: always()
+        run: docker compose --profile db down --volumes

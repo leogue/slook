@@ -1,0 +1,38 @@
+# Recherche hybride : PostgreSQL FTS et pgvector
+
+**Question à trancher par mesure :** sur un corpus d’entreprise bilingue, la proximité sémantique aide-t-elle à retrouver une preuve sans détériorer les recherches exactes, le cloisonnement et la latence des messages ?
+
+Une référence comme `INC-427` appelle une correspondance littérale. « Pourquoi a-t-on changé de région ? » peut appeler un message sans mot commun. Ne pas remplacer le premier cas par le second.
+
+## Chemin de lecture proposé
+
+1. Établir le sujet, l’organisation et les restrictions éventuelles de la mission. Construire la relation des messages publiés, non supprimés, dans leur révision courante, lisibles par ce sujet. Ajouter les filtres canal, auteur, plage de dates et fil. Ces conditions font partie de **chaque requête SQL**, pas d’un filtrage en Rust après un top global.
+2. Branche lexicale : identifiants normalisés sur index dédié, `tsvector` + GIN pour le texte. Comparer configuration `simple` et configurations français/anglais, notamment pour le code et les accents. [Documentation PostgreSQL FTS](https://www.postgresql.org/docs/current/textsearch.html).
+3. Branche sémantique optionnelle : encoder la question avec la même génération que les fragments autorisés, distance cosinus `<=>` pour un modèle compatible. Référence exacte sur l’ensemble admissible. Si modèle absent, désactivé ou hors délai, renvoyer le lexical sans bloquer.
+4. Par branche, retenir le meilleur fragment de chaque message et classer les messages. Fusionner les 50 premiers de chaque liste par Reciprocal Rank Fusion : `score(m) = somme(1 / (60 + rang(m)))`, rang dès 1, contribution nulle si absent. Constantes expérimentales. Priorité distincte à un identifiant exact demandé. Départager de manière stable par ID.
+5. Revalider droits et révisions avant de produire extraits, liens ou contexte pour un modèle. Si la politique change en cours de traitement, invalider et recommencer ou refuser. Éviter les caches partagés au pilote. Aucune statistique globale du corpus privé dans la réponse.
+
+## Cycle de vie des projections
+
+- Un fragment ne traverse jamais deux messages. Conserver les offsets, la version du découpage et l’ID du modèle. La conversion blocs → texte ne charge aucune URL. Le premier pilote ne vectorise ni pièces jointes ni messages directs.
+- Index lexical mis à jour avec la révision. Encodage hors transaction par travail idempotent `(O,message,version,part,model_revision)` ; ne publier que si source et consentement sont toujours valides. Une importation ne lance pas un calcul externe implicitement.
+- Révocation : visibilité calculée au présent, sans attendre une réindexation. Suppression : exclure immédiatement puis purger projections, caches et dérivés. Contrôler le retard de purge. Pas d’embedding ni de question brute dans les traces.
+- Nouveau modèle : nouvelle génération physique adaptée à sa dimension, reconstruction en parallèle, validation sur le même jeu, bascule atomique, retrait de l’ancienne après la fenêtre de retour. Ne jamais comparer des vecteurs de modèles différents.
+
+## Pourquoi ne pas commencer par HNSW ?
+
+[pgvector](https://github.com/pgvector/pgvector#filtering) permet le calcul exact et des index approximatifs. Un parcours approximatif peut visiter surtout des lignes ensuite écartées par les filtres. Un employé autorisé à voir 1 % des messages peut donc recevoir trop peu de résultats, même si les droits sont correctement appliqués. La qualité et le temps de recherche peuvent aussi dépendre des autres organisations.
+
+Commencer par des index B-tree sur les restrictions et une référence exacte vérifiée avec `EXPLAIN (ANALYZE, BUFFERS)` sur données synthétiques. Si nécessaire comparer HNSW, scans itératifs selon version et partitionnement des gros espaces. Ne pas abaisser les contrôles d’accès pour remplir une page.
+
+## Expérience reproductible proposée — aucun résultat mesuré
+
+| Axe | Protocole initial |
+|---|---|
+| Corpus | Générateur à graine fixe, 10 000 puis 1 million de messages synthétiques, français/anglais, code, alertes et doublons. Deux organisations avec marqueurs privés disjoints. Visibilité de 1 %, 10 %, 100 %. |
+| Requêtes | 100 requêtes annotées : 25 identifiants, 25 paraphrases, 25 questions contextuelles, 25 sans réponse accessible. Séparer réglage et évaluation finale. |
+| Variantes | Lexical seul, vecteur exact seul, hybride exact, hybride HNSW si nécessaire. Même instantané, même modèle, même matériel, versions et paramètres publiés. |
+| Mesures | nDCG@10 sur jugements humains ; rappel ANN@10 contre les voisins exacts **autorisés** pour les mêmes filtres ; taux de succès top 1 des identifiants, résultats interdits, coût et taille des index. |
+| Charge | Distinguer cache froid et chaud, 1 et 20 clients avec écritures concurrentes ; relever p50/p95/p99, mémoire, débit d’indexation, temps d’encodage séparé et latence totale. |
+
+Seuils de départ à valider : zéro résultat interdit, pas de régression top 1 des identifiants, gain relatif de 10 % de nDCG@10 sur paraphrases face au lexical. N’adopter HNSW que si l’exact dépasse le budget proposé de 300 ms p95 côté base et si le rappel ANN@10 atteint 95 % **dans chaque classe de visibilité**. Si les gains ne compensent pas le coût, garder le lexical seul pour le pilote.

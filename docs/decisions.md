@@ -1,0 +1,31 @@
+# Registre des décisions d’architecture (ADR)
+
+**Statut de chaque ADR ci-dessous : proposé, décembre 2026.** Les exigences sont rappelées dans [l’index](README.md). Une validation humaine passe une fiche à « accepté » avec date et motif. Une décision acceptée reste dans l’historique ; une nouvelle fiche peut la remplacer en la référençant.
+
+## ADR-001 — Monolithe modulaire Rust
+
+L’import, les droits et la publication ont besoin de transactions communes. Préférer un workspace Cargo, un serveur Tokio/Axum, SQLx et un processus de travail issu du même code à des microservices ou à une crate par entité. L’inspecteur local reste indépendant du serveur. Coût : coordination des déploiements. Extraire un service seulement si isolation opérationnelle ou profils de charge mesurés le justifient.
+
+## ADR-002 — État relationnel et publication transactionnelle
+
+PostgreSQL garde l’état courant. Une transaction inscrit aussi les changements synchronisables et les tâches à distribuer (outbox). Écarter la double écriture avec un broker et la reconstruction intégrale depuis des événements : supprimer des données et exploiter les migrations devient plus simple. Coût : consommateurs idempotents, nettoyage et supervision du retard. Réévaluer le transport si la file compromet les requêtes interactives malgré les quotas.
+
+## ADR-003 — Droits relationnels dans la transaction métier
+
+S’inspirer de [Zanzibar](https://research.google/pubs/zanzibar-googles-consistent-global-authorization-system/) sans déployer un graphe distribué. Un rôle global ne décrit pas l’accès à une conversation privée. Relations typées SQL et contrôle d’organisation par RLS permettent une révocation sans double écriture. Si les relations transitives ou plusieurs services l’exigent, comparer le modèle [OpenFGA](https://openfga.dev/docs/concepts) et les modes de [cohérence SpiceDB](https://authzed.com/docs/spicedb/concepts/consistency) sur nos tests de révocation avant extraction.
+
+## ADR-004 — Passkeys, transport hybride, serveur de confiance
+
+WebAuthn avec vérification utilisateur pour les humains ; identités de service courtes pour les machines. TLS 1.3 hybride quand négocié, profil strict à tester. Le pilote accepte que le serveur traite le contenu en clair en mémoire. Ce choix permet la recherche et exclut une promesse E2EE. Si un client exige que l’opérateur ne puisse rien lire, suspendre ce pilote pour lui et redessiner indexation, récupération et agents côté terminaux. Voir [sécurité](security.md).
+
+## ADR-005 — Recherche hybride dans PostgreSQL
+
+Préférer FTS + pgvector à un second magasin vectoriel : mêmes transactions, jointures de droits et effacements. La recherche lexicale fonctionne sans modèle. Commencer par le calcul exact puis comparer HNSW ; aucune dimension ni fournisseur arrêté. Coût : concurrence CPU, mémoire et WAL avec la messagerie. Isoler la charge si le [protocole de mesure](search.md) le justifie.
+
+## ADR-006 — Agents distincts et missions persistantes
+
+Un agent possède son identité, pas la session du délégant. État de mission et étapes persistés en SQL plutôt qu’une boucle en mémoire ou un moteur distribué dès le premier jour. Coût : gérer baux, reprises et annulations. Évaluer [Temporal](https://docs.temporal.io/workflows) lorsque des compensations et temporisations longues se multiplient ; vérifier alors la maturité de l’intégration Rust. MCP et A2A restent des adaptateurs, pas le modèle métier.
+
+## ADR-007 — Import en deux temps et publication isolée
+
+Écarter l’écriture immédiate dans une organisation en activité. Première cible : organisation neuve, lot préparé invisible, validation explicite puis bascule de visibilité atomique. Stockage temporaire supplémentaire, mais abandon avant publication et rapprochement vérifiable. Les fusions dans un espace déjà actif demandent une politique de conflit distincte.
