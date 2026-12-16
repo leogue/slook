@@ -2,6 +2,14 @@
 
 Workspace Cargo autonome. `slook-domain` contient les règles métier et `slook-storage` est l’adaptateur PostgreSQL. La commande `slook-import inspect` analyse les canaux publics d’un dossier Slack décompressé sous macOS ou Linux, sans connexion SQL. Pas encore d’API HTTP.
 
+## Tester les passkeys (depuis la racine)
+
+```sh
+cargo test --manifest-path backend/Cargo.toml --locked -p slook-auth
+```
+
+La suite utilise un authentificateur logiciel en mémoire, sans clé personnelle, domaine réel ni base de données. Le [contrat des cérémonies](../docs/passkeys.md) distingue ce qui est vérifié de la future gestion des comptes et sessions.
+
 ## Inspecter un dossier (depuis la racine)
 
 Construire le binaire avant de lui présenter les données. Le binaire n’utilise pas le réseau, contrairement au premier téléchargement des dépendances Cargo.

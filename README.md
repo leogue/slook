@@ -7,6 +7,7 @@ Plateforme de collaboration pour les équipes qui souhaitent quitter Slack sans 
 - `slook-import inspect` analyse un export Slack public décompressé en lecture seule et produit un rapport JSON agrégé.
 - `slook-domain` définit les règles d’accès des utilisateurs et de préparation des messages.
 - `slook-storage` vérifie l’accès aux espaces dans PostgreSQL.
+- `slook-auth` vérifie en mémoire l’enregistrement et l’authentification par [passkey](docs/passkeys.md), sans délivrer de session.
 
 L’import en base et le serveur HTTP ne sont pas encore implémentés.
 

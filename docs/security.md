@@ -6,6 +6,8 @@ Le navigateur, les archives, le texte des messages, les modèles et les connecte
 
 ## Identité humaine exclusivement WebAuthn
 
+État actuel : [vérificateur Rust de cérémonies WebAuthn](passkeys.md) avec tests logiciels. Les parcours d’amorçage, d’administration et de récupération ci-dessous sont des exigences futures, pas des routes disponibles.
+
 Suivre [WebAuthn](https://www.w3.org/TR/webauthn-3/) via une bibliothèque auditée ; évaluer `webauthn-rs` sur navigateurs et clés physiques avant sélection. Choisir le domaine de connexion et le RP ID avant les premiers comptes réels : changer de domaine peut imposer un réenrôlement.
 
 - **Amorçage** : pour le pilote, opérateur vérifié en personne, procédure locale à usage unique et désactivée après création du premier propriétaire. Une invitation identifie une demande, jamais une session. Un nouvel humain enregistre une passkey en attente ; un administrateur vérifie son identité par canal indépendant et confirme l’association. Une première connexion WebAuthn est requise avant accès. Pas de rapprochement automatique par e-mail.
