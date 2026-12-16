@@ -4,12 +4,13 @@ Distinguer ce que Slack [permet d’exporter](https://slack.com/intl/fr-fr/help/
 
 ## Premier jalon : inspection locale sans écriture métier
 
-Interface proposée, non disponible : `slook-import inspect --source <dossier> --format json`. Commencer par un répertoire décompressé, puis ajouter le ZIP. Lire sans modifier, sans base ni réseau. Sortie JSON déterministe sur stdout, diagnostics expurgés sur stderr. Exemple synthétique abrégé :
+Disponible : `slook-import inspect --source <dossier> [--format json]` ([compilation](../../backend/README.md)). Répertoire décompressé uniquement, lecture seule, sans base ni réseau. Sortie JSON déterministe sur stdout, diagnostics expurgés sur stderr. Exemple synthétique abrégé :
 
 ```json
 {
   "report_version": 1,
   "mode": "inspect",
+  "complete": true,
   "manifest": "present_unverified",
   "counts": {"channels": 1, "messages": 2, "system_events": 1},
   "warnings": [{"code": "UNKNOWN_BLOCK", "count": 1}],
@@ -18,7 +19,17 @@ Interface proposée, non disponible : `slook-import inspect --source <dossier> -
 }
 ```
 
-`messages` exclut les événements système. Sur l’échantillon : 15 messages + 6 événements = 21 enregistrements. Tester par fixtures synthétiques. Ne pas imprimer chemins personnels, titres, identifiants externes, URL, textes, noms ou adresses. Codes proposés : 0 inspection complète, 2 données bloquantes, 1 erreur d’exécution. Une couverture partielle reste visible même avec code 0.
+`messages` exclut les événements système. Sur l’échantillon : 15 messages + 6 événements = 21 enregistrements. Tester par fixtures synthétiques. Ne pas imprimer chemins personnels, titres, identifiants externes, URL, textes, noms ou adresses. Codes : 0 sans blocage (avertissements possibles), 2 données bloquantes ou usage incorrect, 1 erreur d’exécution. Usage incorrect et erreurs d’accès ne produisent pas de JSON.
+
+### Portée du rapport v1
+
+- `complete` indique que le parcours a pu se terminer, pas que tout est migrable. En cas d’arrêt anticipé (structure, quota, JSON), les compteurs sont réinitialisés, le premier blocage est retourné et `complete=false`. Les erreurs de référence détectées pendant un parcours complet restent dans `blockers`. Vérifier aussi `warnings` et `coverage`.
+- `users` inclut les bots ; `messages` inclut les réponses et `bot_messages` (sous-type explicite). Un `app_id` seul ne désigne pas un bot. Un sous-type inconnu compte comme message avec avertissement. `reactions` additionne les `count` déclarés ; `file_references` ne compte pas les octets. Un parent manquant est signalé une fois par racine et par canal.
+- Lecture des répertoires dont le nom correspond à un canal public après normalisation NFC. Tous leurs fichiers `.json` sont traités comme historiques. Autres dossiers signalés et non interprétés. Les index privés sont détectés par leur présence, pas analysés. Les autres métadonnées (listes, canevas, intégrations, etc.) sont ignorées ; le manifeste est détecté, jamais vérifié.
+- Limites initiales de la CLI Unix : 20 000 entrées, un niveau de sous-dossiers, 16 Mio par fichier lu, 512 Mio cumulés, 500 000 enregistrements (index compris), 1 Mio par élément, limite de récursion de `serde_json` et délai coopératif de 120 s. Un fichier borné est chargé à la fois, puis les objets sont décodés individuellement. Les identifiants sont conservés pour les rapprochements ; les timestamps sont libérés après chaque canal.
+- Sont refusés les liens rencontrés dans le dossier, fichiers spéciaux et collisions entre noms normalisés NFC et mis en minuscules. Fournir un chemin source de confiance vers un dossier local immuable. Le délai ne peut pas interrompre un appel disque bloqué.
+
+### Cible au-delà de cette version
 
 ## Traitement des entrées
 

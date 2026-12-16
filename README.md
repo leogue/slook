@@ -2,7 +2,13 @@
 
 Plateforme de collaboration pour les équipes qui souhaitent quitter Slack sans perdre l’historique, les droits d’accès ni le contexte de leurs décisions.
 
-**État : initialisation du backend.** Le monorepo contient un [workspace Rust](backend/README.md), un [emplacement pour le futur frontend](frontend/README.md), l’infrastructure de développement et les spécifications. Le domaine Rust couvre les accès humains et la préparation de messages. Le premier adaptateur PostgreSQL vérifie l’accès aux espaces. Ni l’import en base ni le serveur ne sont encore implémentés.
+**État : initialisation du backend.** Le monorepo contient un [workspace Rust](backend/README.md), un [emplacement pour le futur frontend](frontend/README.md), l’infrastructure de développement et les spécifications.
+
+- `slook-import inspect` analyse un export Slack public décompressé en lecture seule et produit un rapport JSON agrégé.
+- `slook-domain` définit les règles d’accès des utilisateurs et de préparation des messages.
+- `slook-storage` vérifie l’accès aux espaces dans PostgreSQL.
+
+L’import en base et le serveur HTTP ne sont pas encore implémentés.
 
 ## Démarrage avec Docker Compose
 
