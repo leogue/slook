@@ -6,3 +6,11 @@ CREATE DATABASE slook_auth_test OWNER slook_migrator;
 CREATE DATABASE slook_chat_test OWNER slook_migrator;
 CREATE DATABASE slook_fresh OWNER slook_migrator;
 CREATE DATABASE slook_upgrade OWNER slook_migrator;
+\connect slook_upgrade
+CREATE EXTENSION vector;
+\connect slook_fresh
+CREATE EXTENSION vector;
+\connect slook_chat_test
+CREATE EXTENSION vector;
+\connect slook_auth_test
+CREATE EXTENSION vector;

@@ -78,6 +78,46 @@ impl<'a> Workspace<'a> {
         Ok(read)
     }
 
+    pub async fn search(
+        &self,
+        query: &str,
+        channel: Option<Uuid>,
+        author: Option<Uuid>,
+        thread: Option<Uuid>,
+        semantic: Option<(&str, &[f32])>,
+    ) -> Result<Vec<Value>> {
+        if query.trim().is_empty() || query.len() > 256 || query.contains('\0') {
+            return Err(Error::Invalid);
+        }
+        if let Some((model, vector)) = semantic
+            && (model.is_empty()
+                || model.len() > 80
+                || !model
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+                || vector.len() != 384
+                || !vector.iter().all(|x| x.is_finite() && x.abs() <= 1.0)
+                || !vector.iter().any(|x| x.abs() > 1e-10))
+        {
+            return Err(Error::Invalid);
+        }
+        let mut tx = self.transaction().await?;
+        let (model, vector) = semantic.unzip();
+        let rows = sqlx::query_scalar(include_str!("messaging/search.sql"))
+            .bind(self.org())
+            .bind(self.id())
+            .bind(query)
+            .bind(channel)
+            .bind(author)
+            .bind(thread)
+            .bind(model)
+            .bind(vector)
+            .fetch_all(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(rows)
+    }
+
     pub async fn channels(&self) -> Result<Vec<Value>> {
         let mut tx = self.transaction().await?;
         let visible = sqlx::query_scalar::<_, bool>(

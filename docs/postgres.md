@@ -1,10 +1,10 @@
 # Persistance PostgreSQL — première tranche
 
-**Tranche initiale, migrations 1 et 2** : un adaptateur de lecture du nom d’un espace et une suite d’intégration Docker. Pas de serveur, de création de compte utilisateur en production ni de mutation des adhésions depuis l’application. Les scénarios de test utilisent uniquement des identités synthétiques.
+**Pilote local, migrations 1 à 8** : identité, cloisonnement, passkeys, messagerie, membres, réactions, curseurs privés et recherche. Voir [API](api.md). La migration 8 exige l’extension `vector` dans `public`, à installer avant migration avec les droits d’administration PostgreSQL. Les scénarios de test utilisent uniquement des identités synthétiques.
 
 ## Vérification reproductible
 
-Depuis la racine, `sh backend/test-postgres.sh` construit le conteneur de test et démarre un PostgreSQL 17 temporaire sans port publié. [Compose](../compose.test.yaml) utilise un projet distinct, un répertoire de données en mémoire et [deux rôles de test](../infra/postgres/test-bootstrap.sql). Le script nettoie ce projet à la sortie. Il ne fait aucune migration sur le service `db` de développement. Les identifiants factices et l’absence de TLS ne sont valables que sur ce réseau jetable ; ne pas réutiliser cette configuration pour un déploiement.
+Depuis la racine, `sh backend/test-postgres.sh` construit le conteneur de test et démarre un PostgreSQL 17 temporaire sans port publié. [Compose](../compose.test.yaml) utilise un projet distinct, un répertoire de données en mémoire et [trois rôles de test](../infra/postgres/test-bootstrap.sql). Le script nettoie ce projet à la sortie. Il ne fait aucune migration sur le service `db` de développement. Les identifiants factices et l’absence de TLS ne sont valables que sur ce réseau jetable ; ne pas réutiliser cette configuration pour un déploiement.
 
 Les [tests SQLx](../backend/crates/slook-storage/tests/postgres.rs) sont marqués `ignored` dans la suite générale et exécutés explicitement dans le job GitHub `backend` :
 

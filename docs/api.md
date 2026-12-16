@@ -42,7 +42,13 @@ Préfixe : `/v1/organizations/{org}/workspaces/{workspace}/channels`. Les identi
 | `DELETE /{channel}/messages/{message}` | Même précondition. Remplace le corps par `null` sans supprimer le fil ni ses réponses. |
 | `GET /{channel}/changes?after=0` | 100 changements au maximum. Reprendre après le dernier `seq` du flux, distinct du curseur d’historique. `version` est la version de l’événement ; `current_version` et `text` reflètent l’état courant. |
 
-Chaque écriture de message ajoute un changement et une référence dans l’outbox dans la même transaction. Aucun worker de livraison ni historique des anciens textes à ce stade. La recherche est lexicale (`simple`), sans embeddings. Les canaux privés ne sont visibles que des participants, y compris pour un administrateur. Voir [migration 4](../backend/migrations/0004_messaging.sql).
+Chaque écriture de message ajoute un changement et une référence dans l’outbox dans la même transaction. Aucun worker de livraison ni historique des anciens textes à ce stade. Le filtre `q` de l’historique est lexical (`simple`). Les canaux privés ne sont visibles que des participants, y compris pour un administrateur. Voir [migration 4](../backend/migrations/0004_messaging.sql).
+
+## Recherche dans l’espace
+
+`POST /v1/organizations/{org}/workspaces/{workspace}/search` reçoit `{"q":"incident réseau"}` et les filtres facultatifs `channel_id`, `author_id`, `thread_id`. Retour : au plus 50 messages courants accessibles avec leur texte et leurs identifiants. Le corps évite d’inscrire la question dans l’URL. Ne pas journaliser les corps.
+
+La branche vectorielle expérimentale accepte aussi `semantic: {model, vector}` : identifiant de révision et tableau de 384 nombres finis entre −1 et 1, non nul. Sans ce champ ou sans projection compatible, seule la recherche lexicale contribue. Aucun modèle n’est installé par défaut. Voir [recherche](search.md).
 
 ## Lecture et sourdine
 

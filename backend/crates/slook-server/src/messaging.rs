@@ -10,6 +10,7 @@ mod members;
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .merge(members::routes())
+        .route("/search", post(search))
         .route("/channels", get(list).post(create))
         .route("/channels/{channel}/join", post(join))
         .route("/channels/{channel}/read-state", patch(read_state))
@@ -151,6 +152,45 @@ async fn send(
     Ok((StatusCode::CREATED, Json(json!({"id":id}))))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Semantic {
+    model: String,
+    vector: Vec<f32>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Search {
+    q: String,
+    channel_id: Option<Uuid>,
+    author_id: Option<Uuid>,
+    thread_id: Option<Uuid>,
+    semantic: Option<Semantic>,
+}
+async fn search(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((org, ws)): Path<(Uuid, Uuid)>,
+    Json(body): Json<Search>,
+) -> Api<Json<Vec<Value>>> {
+    let target = scope(&app, &headers, org, ws).await?;
+    let semantic = body
+        .semantic
+        .as_ref()
+        .map(|s| (s.model.as_str(), s.vector.as_slice()));
+    Ok(Json(
+        target
+            .search(
+                &body.q,
+                body.channel_id,
+                body.author_id,
+                body.thread_id,
+                semantic,
+            )
+            .await
+            .map_err(status)?,
+    ))
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Filter {

@@ -4,6 +4,12 @@
 
 Une référence comme `INC-427` appelle une correspondance littérale. « Pourquoi a-t-on changé de région ? » peut appeler un message sans mot commun. Ne pas remplacer le premier cas par le second.
 
+## Pilote implémenté
+
+La [requête SQL](../backend/crates/slook-storage/src/messaging/search.sql) combine FTS `simple` et cosinus exact par RRF, dans un seul instantané sous RLS. Les deux branches partagent les mêmes filtres d’espace, de canal, d’auteur et de fil. La [migration 8](../backend/migrations/0008_search.sql) exclut les directs de la vectorisation, vérifie la révision à l’insertion et purge les projections lors des éditions et suppressions. Les tests injectent des vecteurs synthétiques sous le rôle de migration. L’application n’a pas de droit d’écriture sur les projections.
+
+Il n’y a pas encore d’encodeur, de worker d’indexation, de filtre temporel ou de priorité dédiée aux identifiants. Le pilote accepte une représentation par message et par génération, sans découpage. Les tests vérifient le cloisonnement et la fusion, pas la pertinence sémantique.
+
 ## Chemin de lecture proposé
 
 1. Établir le sujet, l’organisation et les restrictions éventuelles de la mission. Construire la relation des messages publiés, non supprimés, dans leur révision courante, lisibles par ce sujet. Ajouter les filtres canal, auteur, plage de dates et fil. Ces conditions font partie de **chaque requête SQL**, pas d’un filtrage en Rust après un top global.

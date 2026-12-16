@@ -91,6 +91,55 @@ async fn posts_replies_revisions_and_revocation() {
         alice.post(public, key(13), None, "Changed".into()).await,
         Err(Error::Conflict)
     );
+    let mut tx = scope(&owner, A, HUMAN).await;
+    sqlx::query("INSERT INTO slook.embedding SELECT org_id,conversation_id,id,version,'fixture-v1',array_fill(0.05::real,ARRAY[384])::public.vector FROM slook.message WHERE org_id=$1 AND conversation_id IN ($2,$3)")
+        .bind(A).bind(public).bind(private).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let vector = [0.05_f32; 384];
+    let semantic = Some(("fixture-v1", vector.as_slice()));
+    assert_eq!(
+        alice
+            .search("absent", None, None, None, semantic)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        bob.search("restricted", None, None, None, semantic)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        bob.search("restricted", Some(private), None, None, semantic)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        other
+            .search("First", None, None, None, semantic)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        alice
+            .search("First", None, None, None, semantic)
+            .await
+            .unwrap()[0]["id"],
+        root.to_string()
+    );
+    assert_eq!(
+        alice
+            .search("First", None, None, None, None)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     let history = bob.messages(public, 0, None, None).await.unwrap();
     assert_eq!(history.len(), 1);
     let thread: Uuid = serde_json::from_value(history[0]["thread_id"].clone()).unwrap();
@@ -154,6 +203,12 @@ async fn posts_replies_revisions_and_revocation() {
     assert_eq!(alice.head(public).await, Ok(4));
     alice.react(public, root, "eyes", true).await.unwrap();
     assert_eq!(alice.revise(public, root, 1, Some("Edited")).await, Ok(2));
+    assert!(
+        bob.search("First", None, None, None, semantic)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(alice.revise(public, root, 1, None).await, Err(Error::Stale));
     assert_eq!(
         bob.messages(public, 0, None, Some("edited"))
