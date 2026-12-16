@@ -16,9 +16,11 @@ Suivre [WebAuthn](https://www.w3.org/TR/webauthn-3/) via une bibliothèque audit
 
 ## Matrice minimale de lecture
 
+Précondition pour toute conversation : organisation active et adhésion actuelle à son **espace de travail**. « Public » signifie public dans cet espace, pas dans toute l’organisation ni sur Internet. Le retrait de l’espace bloque aussi les lectures via les anciennes adhésions aux conversations. Voir la [matrice du domaine](domain.md).
+
 | Sujet actif dans l’organisation | Canal public publié | Canal privé ou direct | Administration |
 |---|---|---|---|
-| Humain membre de l’organisation | lecture ; adhésion pour écrire | appartenance active requise | selon rôle |
+| Humain membre de l’espace | lecture ; adhésion pour écrire | appartenance active requise | selon rôle |
 | Administrateur | comme un membre | aucun contournement implicite | gestion et import selon mandat |
 | Agent délégué | adhésion explicite + délégation | idem ; directs exclus du pilote | interdite |
 | Profil importé, suspendu ou hors organisation | refus | refus | refus |

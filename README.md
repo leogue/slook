@@ -26,6 +26,7 @@ Le premier livrable est plus petit : un **inspecteur local d’export Slack**, e
 
 - [Guide de lecture et état des choix](docs/README.md)
 - [Vision produit et comparaison des approches](docs/vision.md)
+- [Domaine Rust : identités, espaces et publications](docs/domain.md) · [Tests métier](backend/crates/slook-domain/tests/domain.rs)
 - [Architecture du backend](docs/architecture.md) · [Modèle de données](docs/data-model.md) · [Décisions techniques](docs/decisions.md)
 - [Sécurité](docs/security.md) · [Recherche hybride](docs/search.md) · [Agents](docs/agents.md)
 - [Plan de réalisation et critères de passage](docs/roadmap.md)

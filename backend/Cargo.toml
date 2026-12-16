@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/slook-import"]
+members = ["crates/slook-domain", "crates/slook-import"]
 resolver = "3"
 
 [workspace.package]

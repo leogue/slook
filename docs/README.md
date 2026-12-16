@@ -1,12 +1,13 @@
 # Étude initiale — décembre 2026
 
-Point de départ : [README du projet](../README.md). Les documents décrivent une cible, pas des fonctionnalités disponibles. Les liens externes au fil des fiches distinguent les pratiques observées des recommandations pour Slook.
+Point de départ : [README du projet](../README.md). Sauf indication explicite, les documents décrivent une cible. Le [domaine Rust](domain.md) distingue les règles testées des futurs services. Les liens externes au fil des fiches distinguent les pratiques observées des recommandations pour Slook.
 
 | Question | Document |
 |---|---|
 | Pour qui et pourquoi changer de produit ? | [Vision, comparaison et hypothèses](vision.md) |
 | Quelles alternatives avons-nous écartées ? | [Registre des ADR](decisions.md) |
 | Comment traiter une commande, synchroniser et reprendre après panne ? | [Architecture](architecture.md) |
+| Qu’est-ce qu’une organisation, un espace et un acteur ? Qui peut publier ? | [Domaine et règles exécutables](domain.md) |
 | Quelles clés, contraintes et relations garantir ? | [Modèle logique](data-model.md) |
 | Qui peut voir quoi ? Que protège réellement le post-quantique ? | [Sécurité et menaces](security.md) |
 | Comment chercher sans exposer de canaux privés ? | [Recherche et protocole pgvector](search.md) |
