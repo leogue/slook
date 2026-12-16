@@ -56,6 +56,29 @@ fn archive(path: &Path, entries: &[(&str, Vec<u8>)]) {
     writer.finish().unwrap();
 }
 #[test]
+fn stage_resolves_threads_and_drops_unrelated_profile_fields() {
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("fixture.zip");
+    let mut entries=vec![
+        ("users.json",json!([{"id":"U1","profile":{"email":"sensitive"}}]).to_string().into_bytes()),
+        ("channels.json",json!([{"id":"C1","name":"demo"}]).to_string().into_bytes()),
+        ("demo/a.json",json!([{"type":"message","user":"U1","text":"reply","ts":"1234567890.000002","thread_ts":"1234567890.000001"}]).to_string().into_bytes()),
+        ("demo/b.json",json!([{"type":"message","user":"U1","text":"root","ts":"1234567890.000001"}]).to_string().into_bytes()),
+    ];
+    archive(&path, &entries);
+    let plan = slook_import::prepare(fs::read(&path).unwrap()).unwrap();
+    assert_eq!(plan["messages"][0]["text"], "root");
+    assert_eq!(plan["messages"][1]["root"], "1234567890.000001");
+    assert!(!plan.to_string().contains("sensitive"));
+    entries.push(("dms.json", b"[]".to_vec()));
+    archive(&path, &entries);
+    assert!(slook_import::prepare(fs::read(&path).unwrap()).is_err());
+    entries.truncate(3);
+    archive(&path, &entries);
+    assert!(slook_import::prepare(fs::read(&path).unwrap()).is_err());
+}
+
+#[test]
 fn zip_has_identical_report_without_extraction() {
     let dir = fixture();
     let daily = "sensitive/2026-01-01.json";

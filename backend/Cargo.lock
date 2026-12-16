@@ -2590,6 +2590,7 @@ dependencies = [
  "serde_json",
  "slook-auth",
  "slook-domain",
+ "slook-import",
  "slook-storage",
  "sqlx",
  "tokio",

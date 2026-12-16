@@ -1,4 +1,4 @@
-async ([org, workspace, code]) => {
+async ([org, workspace, code, archive]) => {
     const check = (condition, label) => { if (!condition) throw Error(label); };
     async function request(method, url, body, expected = 200, headers = {}) {
         const response = await fetch(url, {
@@ -25,7 +25,21 @@ async ([org, workspace, code]) => {
     const base = `/v1/organizations/${org}/workspaces/${workspace}`;
     await request('GET', base);
     const spaces = `/v1/organizations/${org}/workspaces`;
-    await request('POST', spaces, { source_id: workspace, name: 'Research' }, 201);
+    const research = await request('POST', spaces, { source_id: workspace, name: 'Research' }, 201);
+    const staging = `${spaces}/${research.id}/imports/slack`;
+    async function upload() {
+        const response = await fetch(staging, {
+            method: 'POST', headers: { 'Content-Type': 'application/zip', 'Slook-Slack-Team': 'T1' },
+            body: Uint8Array.from(atob(archive), c => c.charCodeAt(0)),
+        });
+        check(response.ok, 'upload ' + response.status);
+        return response.json();
+    }
+    const staged = await upload();
+    check(staged.messages === 1 && (await upload()).id === staged.id, 'staging replay');
+    check((await request('GET', `${spaces}/${research.id}/channels`)).length === 0, 'not published');
+    await request('DELETE', `${staging}/${staged.id}`);
+    await request('GET', `${staging}/${staged.id}`, undefined, 404);
     check((await request('GET', spaces)).length === 2, 'workspace list');
     const channel = await request('POST', base + '/channels', { title: 'Test', private: true }, 201);
     const path = `${base}/channels/${channel.id}`;

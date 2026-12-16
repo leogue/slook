@@ -90,7 +90,7 @@ impl<'de, F: FnMut(Value)> Visitor<'de> for Rows<'_, F> {
         Ok(Ok(()))
     }
 }
-fn rows(
+pub(crate) fn rows(
     data: &[u8],
     started: Instant,
     remaining: &mut usize,
@@ -125,7 +125,7 @@ fn field<'a>(row: &'a Value, key: &str) -> Option<&'a str> {
         .as_str()
         .filter(|v| !v.is_empty() && v.len() <= 255)
 }
-fn timestamp(value: &str) -> bool {
+pub(crate) fn timestamp(value: &str) -> bool {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
     value.len() <= 32
         && value
