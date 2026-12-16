@@ -2250,9 +2250,18 @@ dependencies = [
 name = "slook-storage"
 version = "0.1.0-dev"
 dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "getrandom",
+ "passkey",
+ "public-suffix",
+ "serde_json",
+ "sha2",
+ "slook-auth",
  "slook-domain",
  "sqlx",
  "tokio",
+ "url",
  "uuid",
 ]
 

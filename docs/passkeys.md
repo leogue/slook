@@ -4,7 +4,7 @@
 
 Le compte WebAuthn est global à l’installation, jamais créé à partir d’un profil Slack. Une preuve WebAuthn authentifie un compte ; elle ne donne aucun droit sur une organisation. Les règles d’accès et la [RLS](postgres.md) restent nécessaires après authentification. Aucun mot de passe, OTP ou lien d’invitation ne peut ouvrir une session.
 
-La première tranche est un vérificateur de cérémonies en mémoire, pas un service de comptes. Elle ne sert pas de route HTTP, ne stocke pas de clé privée et ne délivre pas de cookie. Elle suppose une application de confiance qui :
+Le vérificateur en mémoire est complété par un [adaptateur PostgreSQL](sessions.md) pour les clés et sessions. La description suivante concerne uniquement la couche WebAuthn. Elle ne sert pas de route HTTP, ne stocke pas de clé privée et ne délivre pas de cookie. Elle suppose une application de confiance qui :
 
 1. sélectionne une origine HTTPS canonique en configuration au démarrage, indépendamment de `Host` ou `Forwarded` ; le RP ID est exactement son nom DNS, sans port ni origine sœur ;
 2. conserve une seule instance de `BrowserFlow` par pré-session serveur, inaccessible au client, sous accès exclusif ; borne le nombre de pré-sessions, limite les tentatives et détruit les états abandonnés ;

@@ -6,11 +6,20 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+base64 = "0.22"
+getrandom = "0.4"
+serde_json = "1"
+sha2 = "0.11"
+slook-auth = { path = "../slook-auth" }
 slook-domain = { path = "../slook-domain" }
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid"] }
-uuid = { version = "1", default-features = false }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "json"] }
+uuid = { version = "1", features = ["v7"] }
 
 [dev-dependencies]
+async-trait = "0.1"
+passkey = { version = "0.6", features = ["rust-crypto"] }
+url = "2"
+public-suffix = "0.2"
 sqlx = { version = "0.9.1", default-features = false, features = ["migrate"] }
 tokio = { version = "1", features = ["macros", "rt"] }
 

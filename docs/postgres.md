@@ -1,6 +1,6 @@
 # Persistance PostgreSQL — première tranche
 
-**Disponible** : deux migrations SQLx, un adaptateur de lecture du nom d’un espace et une suite d’intégration Docker. Pas de serveur, de création de compte utilisateur en production ni de mutation des adhésions depuis l’application. Les scénarios de test utilisent uniquement des identités synthétiques.
+**Tranche initiale, migrations 1 et 2** : un adaptateur de lecture du nom d’un espace et une suite d’intégration Docker. Pas de serveur, de création de compte utilisateur en production ni de mutation des adhésions depuis l’application. Les scénarios de test utilisent uniquement des identités synthétiques.
 
 ## Vérification reproductible
 
@@ -22,7 +22,7 @@ Les [tests SQLx](../backend/crates/slook-storage/tests/postgres.rs) sont marqué
 | `slook_migrator` | Propriétaire de la base de test et des schémas, application des migrations, gestion des comptes | RLS forcée sur les lignes métier ; reste un rôle de confiance capable de changer les politiques |
 | `slook_app` | Lecture de son propre compte actif (`id`, `state`), de son principal et des relations accessibles | Aucun droit d’écriture métier, de DDL sur ces schémas ni d’héritage du rôle migrateur |
 
-Prérequis de déploiement à préparer séparément : ces deux rôles dédiés, non superutilisateurs, sans `BYPASSRLS`, `CREATEROLE` ni `CREATEDB`, aucun droit indu par un autre groupe ; le migrateur doit pouvoir créer les schémas et la table de suivi SQLx. Les rôles ne sont pas créés par les migrations. Ne pas utiliser de pool applicatif pour migrer. Seule la configuration locale jetable est testée à ce jour.
+Prérequis de déploiement à préparer séparément : ces deux rôles dédiés, non superutilisateurs, sans `BYPASSRLS`, `CREATEROLE` ni `CREATEDB`, aucun droit indu par un autre groupe ; le migrateur doit pouvoir créer les schémas et la table de suivi SQLx. Les rôles ne sont pas créés par les migrations. Depuis la migration 3, prévoir aussi le rôle distinct `slook_identity` décrit dans [Identité persistante](sessions.md). Ne pas utiliser de pool applicatif pour migrer. Seule la configuration locale jetable est testée à ce jour.
 
 1. [0001_identity.sql](../backend/migrations/0001_identity.sql) : `identity.account` est global. La politique de lecture métier exige le compte courant actif. Aucune passkey ni clé privée dans cette migration.
 2. [0002_tenancy.sql](../backend/migrations/0002_tenancy.sql) : `slook.organization`, `principal`, `workspace` et `workspace_membership`. Les références entre objets métier incluent `org_id`. La FK différée de l’espace par défaut impose sa création dans la transaction d’amorçage. Le propriétaire humain initial et son adhésion devront aussi être créés par le futur cas d’usage ; cette exigence n’est pas encore garantie par le DDL.
@@ -35,4 +35,4 @@ Chaque table métier a une politique **restrictive** `tenant_boundary` pour `USI
 
 Le futur adaptateur WebAuthn devra dériver `AccountId` de la session, jamais d’un champ fourni par le client. Les variables de session PostgreSQL ne sont pas des secrets ni des identités infalsifiables : un code capable d’exécuter du SQL arbitraire sous le rôle applicatif peut les changer. Pas de SQL utilisateur, pas de `SET` de session persistant, pas de réutilisation de la décision pour une écriture. Une révocation est visible à la prochaine lecture après commit, pas rétroactivement sur une réponse déjà partie.
 
-**Restent à implémenter** : authentification, rôles machine et délégations, cas d’usage d’écriture atomiques, incrément de `access_epoch`, contrôle de l’état du responsable des agents, conversations et tests de concurrence. Ne pas élargir les politiques du lecteur humain pour faire fonctionner un worker.
+**Restent à implémenter dans le plan métier** : rôles machine et délégations, cas d’usage d’écriture atomiques, incrément de `access_epoch`, contrôle de l’état du responsable des agents, conversations et tests de concurrence. Ne pas élargir les politiques du lecteur humain pour faire fonctionner un worker.

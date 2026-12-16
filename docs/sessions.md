@@ -1,0 +1,13 @@
+# Identité persistante — migration 3
+
+Le [vérificateur](passkeys.md) conserve les cérémonies éphémères en mémoire. [IdentityStore](../backend/crates/slook-storage/src/identity.rs) utilise un pool `slook_identity` distinct, sans accès aux organisations. Ce rôle de confiance a accès aux données globales d’authentification mais ne doit être ni propriétaire, ni superutilisateur, ni membre des autres rôles. Le rôle `slook_app` n’a aucun accès aux clés ou empreintes des sessions. Les [tables de la migration 3](../backend/migrations/0003_passkeys.sql) sont globales, pas des tables tenant. Une session identifie un compte et ne contient aucun rôle ou octroi d’accès aux espaces.
+
+## Cycle de vie
+
+1. Un opérateur autorisé vérifie le premier propriétaire hors ligne. `bootstrap::initialize` prend le verrou de création et refuse si un compte existe déjà. Organisation, espace, propriétaire, adhésion et autorisation d’enrôlement sont atomiques. Le secret aléatoire valable dix minutes est à remettre en personne, pas par URL. Il ne permet qu’un premier enrôlement ; le présenter comme session échoue. En cas de perte, ne pas réinitialiser automatiquement une installation existante.
+2. Après validation WebAuthn, consommer l’autorisation en transaction, enregistrer la clé publique et le handle opaque. Unicité par RP et credential, aucune clé privée. La sérialisation `webauthn-rs` est interne : tester la relecture des anciennes clés avant chaque mise à jour de la bibliothèque.
+3. Vérifier la connexion sous verrou du compte et de la clé active. Mettre à jour la clé et créer une nouvelle session dans la même transaction, révoquer le précédent jeton présenté. Aléa OS de 32 octets ; seule l’empreinte SHA-256 est stockée. Limites : 30 minutes d’inactivité, 12 heures absolues. L’heure de la base fait foi.
+4. Ajout, retrait de clé ou déconnexion globale : session issue d’une assertion de moins de cinq minutes. Le verrou du compte sérialise les changements de clés. La révocation du dernier moyen actif est refusée. Révoquer une clé ferme toutes ses sessions. Désactiver le compte annule les sessions et autorisations d’enrôlement, y compris si le compte est réactivé plus tard.
+5. L’audit enregistre les réussites des opérations sensibles avec compte, type et date, sans identifiant de session, secret, challenge ni contenu des requêtes. Prévoir rétention, purge des sessions expirées, suivi des échecs et récupération contrôlée avant production.
+
+Exécuter `sh backend/test-postgres.sh` pour les trois scénarios jetables dont l’[intégration de deux appareils simulés](../backend/crates/slook-storage/tests/support/identity.rs). La suite ne modifie pas le volume PostgreSQL de développement.

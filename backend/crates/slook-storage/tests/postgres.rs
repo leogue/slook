@@ -10,6 +10,9 @@ use sqlx::{
 use std::path::Path;
 use uuid::Uuid;
 
+#[path = "support/identity.rs"]
+mod identity;
+
 const A: Uuid = key(1);
 const B: Uuid = key(2);
 const HUMAN: Uuid = key(3);
@@ -259,7 +262,7 @@ async fn fresh_install_and_human_access() {
 async fn upgrade_preserves_accounts_and_restrictive_policies_survive_extra_grants() {
     let owner = pool("slook_upgrade", true).await;
     let migrator = migrations().await;
-    migrator.run_to(1, &owner).await.unwrap();
+    migrator.run_to(2, &owner).await.unwrap();
     sqlx::query("INSERT INTO identity.account(id,state) VALUES ($1,'active')")
         .bind(key(9))
         .execute(&owner)
