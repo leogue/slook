@@ -9,6 +9,7 @@ Point de départ : [README du projet](../README.md). Sauf indication explicite, 
 | Comment traiter une commande, synchroniser et reprendre après panne ? | [Architecture](architecture.md) |
 | Qu’est-ce qu’une organisation, un espace et un acteur ? Qui peut publier ? | [Domaine et règles exécutables](domain.md) |
 | Quelles clés, contraintes et relations garantir ? | [Modèle logique](data-model.md) |
+| Comment tester le schéma et l’isolation PostgreSQL ? | [Migrations, RLS et rôles](postgres.md) |
 | Qui peut voir quoi ? Que protège réellement le post-quantique ? | [Sécurité et menaces](security.md) |
 | Comment chercher sans exposer de canaux privés ? | [Recherche et protocole pgvector](search.md) |
 | Qui peut déléguer, approuver ou interrompre une mission ? | [Agents et mémoire](agents.md) |

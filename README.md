@@ -2,7 +2,7 @@
 
 Plateforme de collaboration pour les équipes qui souhaitent quitter Slack sans perdre l’historique, les droits d’accès ni le contexte de leurs décisions.
 
-**État : initialisation du backend.** Le monorepo contient un [workspace Rust](backend/README.md), un [emplacement pour le futur frontend](frontend/README.md), l’infrastructure de développement et les spécifications. La CLI affiche son aide et sa version ; ni l’import ni le serveur ne sont encore implémentés.
+**État : initialisation du backend.** Le monorepo contient un [workspace Rust](backend/README.md), un [emplacement pour le futur frontend](frontend/README.md), l’infrastructure de développement et les spécifications. Le domaine Rust couvre les accès humains et la préparation de messages. Le premier adaptateur PostgreSQL vérifie l’accès aux espaces. Ni l’import en base ni le serveur ne sont encore implémentés.
 
 ## Démarrage avec Docker Compose
 
@@ -12,7 +12,7 @@ Depuis la racine, avec Docker et Compose v2 ou ultérieur :
 docker compose run --build --rm backend
 ```
 
-Cette commande exécute les contrôles Rust puis quitte. PostgreSQL et pgvector sont facultatifs : voir le [guide backend](backend/README.md).
+Cette commande exécute les contrôles Rust puis quitte. Pour tester les migrations et l’isolation sur PostgreSQL jetable, lancer séparément `sh backend/test-postgres.sh`. Voir le [guide backend](backend/README.md) et le [modèle de sécurité SQL](docs/postgres.md).
 
 ## Premier parcours visé
 

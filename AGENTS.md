@@ -29,6 +29,6 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-Versionner `Cargo.lock` pour l’application. Si SQL change, tester les migrations sur une base jetable vide et depuis la version précédente, avec un rôle applicatif non propriétaire pour les tests d’isolation. Jamais de migration sur une base réelle sans accord.
+Versionner `Cargo.lock` pour l’application. Si SQL ou les accès aux données changent, exécuter `sh backend/test-postgres.sh` (Docker, tests distincts de `cargo test`). Tester les migrations sur une base jetable vide et depuis la version précédente, avec un rôle applicatif non propriétaire pour les tests d’isolation. Jamais de migration sur une base réelle sans accord.
 
 Dans le bilan, lister les fichiers importants, vérifications exécutées et limites. Signaler explicitement tout test non exécuté et pourquoi.
