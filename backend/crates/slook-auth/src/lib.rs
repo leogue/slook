@@ -35,6 +35,16 @@ pub struct EnrollmentIdentity {
 }
 
 impl EnrollmentIdentity {
+    /// Trusted identity storage only; never deserialize this pair from a request.
+    pub fn from_storage(account: AccountId, handle: Uuid) -> Result<Self, Error> {
+        if handle.get_version() != Some(uuid::Version::Random)
+            || handle.get_variant() != uuid::Variant::RFC4122
+        {
+            return Err(Error::Rejected);
+        }
+        Ok(Self { account, handle })
+    }
+
     /// Call once per account, not once per device.
     pub fn new(account: AccountId) -> Self {
         Self {
@@ -51,6 +61,26 @@ pub struct RegisteredKey {
 }
 
 impl RegisteredKey {
+    pub fn from_storage(
+        identity: EnrollmentIdentity,
+        id: &[u8],
+        data: serde_json::Value,
+    ) -> Result<Self, Error> {
+        let passkey: Passkey = serde_json::from_value(data).map_err(|_| Error::Rejected)?;
+        if passkey.cred_id() != id {
+            return Err(Error::Rejected);
+        }
+        Ok(Self { identity, passkey })
+    }
+
+    pub fn storage_data(&self) -> Result<serde_json::Value, Error> {
+        serde_json::to_value(&self.passkey).map_err(|_| Error::Rejected)
+    }
+
+    pub fn identity(&self) -> EnrollmentIdentity {
+        self.identity
+    }
+
     pub fn account(&self) -> AccountId {
         self.identity.account
     }
@@ -59,7 +89,11 @@ impl RegisteredKey {
     }
 }
 
-pub struct PasskeyVerifier(Arc<Webauthn>);
+#[derive(Clone)]
+pub struct PasskeyVerifier {
+    verifier: Arc<Webauthn>,
+    rp_id: String,
+}
 
 impl PasskeyVerifier {
     /// Require one canonical HTTPS origin. Never derive it from request headers.
@@ -81,12 +115,19 @@ impl PasskeyVerifier {
             .timeout(LIFETIME)
             .build()
             .map_err(|_| Error::InvalidOrigin)?;
-        Ok(Self(Arc::new(verifier)))
+        Ok(Self {
+            verifier: Arc::new(verifier),
+            rp_id: rp_id.to_owned(),
+        })
+    }
+
+    pub fn rp_id(&self) -> &str {
+        &self.rp_id
     }
 
     pub fn new_flow(&self) -> BrowserFlow {
         BrowserFlow {
-            verifier: self.0.clone(),
+            verifier: self.verifier.clone(),
             pending: None,
         }
     }

@@ -1,6 +1,9 @@
 //! PostgreSQL adapter. Session verification is an application prerequisite.
 //! Only pass an account ID obtained from an authenticated session.
 
+pub mod bootstrap;
+pub mod identity;
+
 use slook_domain::ids::{AccountId, WorkspaceKey};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;

@@ -1,0 +1,226 @@
+use super::{migrations, pool};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use passkey::{
+    authenticator::{Authenticator, UiHint, UserCheck, UserValidationMethod},
+    client::{Client, DefaultClientData},
+    crypto::rust_crypto::RustCryptoBackend,
+    types::{
+        Passkey,
+        ctap2::{Aaguid, Ctap2Error},
+    },
+};
+use serde_json::json;
+use slook_auth::{CreationChallengeResponse, PasskeyVerifier, RegisterPublicKeyCredential};
+use slook_storage::{
+    bootstrap,
+    identity::{Authorization, Error, IdentityStore, Token},
+};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
+use url::Url;
+
+const ORIGIN: &str = "https://login.example.com";
+struct User;
+#[async_trait::async_trait]
+impl UserValidationMethod for User {
+    type PasskeyItem = Passkey;
+    async fn check_user<'a>(
+        &self,
+        _: UiHint<'a, Passkey>,
+        presence: bool,
+        verification: bool,
+    ) -> Result<UserCheck, Ctap2Error> {
+        Ok(UserCheck {
+            presence,
+            verification,
+        })
+    }
+    fn is_verification_enabled(&self) -> Option<bool> {
+        Some(true)
+    }
+    fn is_presence_enabled(&self) -> bool {
+        true
+    }
+}
+type Device = Client<Option<Passkey>, User, RustCryptoBackend, public_suffix::PublicSuffixList, ()>;
+fn device() -> Device {
+    Client::new(Authenticator::new(
+        Aaguid::new_empty(),
+        None::<Passkey>,
+        User,
+        RustCryptoBackend,
+    ))
+}
+async fn register(
+    client: &mut Device,
+    options: CreationChallengeResponse,
+) -> RegisterPublicKeyCredential {
+    let r = client
+        .register(
+            &Url::parse(ORIGIN).unwrap(),
+            serde_json::from_value(serde_json::to_value(options).unwrap()).unwrap(),
+            DefaultClientData,
+        )
+        .await
+        .unwrap();
+    serde_json::from_value(json!({"id":r.id,"rawId":B64.encode(&r.raw_id[..]),"type":"public-key","response":{
+        "attestationObject":B64.encode(&r.response.attestation_object[..]),"clientDataJSON":B64.encode(&r.response.client_data_json[..])}})).unwrap()
+}
+async fn login(
+    store: &IdentityStore,
+    client: &mut Device,
+    previous: Option<&Token>,
+) -> Result<Token, Error> {
+    let (options, pending) = store.start_login().unwrap();
+    let r = client
+        .authenticate(
+            &Url::parse(ORIGIN).unwrap(),
+            serde_json::from_value(serde_json::to_value(options).unwrap()).unwrap(),
+            DefaultClientData,
+        )
+        .await
+        .unwrap();
+    let assertion=serde_json::from_value(json!({"id":r.id,"rawId":B64.encode(&r.raw_id[..]),"type":"public-key","response":{
+        "authenticatorData":B64.encode(&r.response.authenticator_data[..]),"clientDataJSON":B64.encode(&r.response.client_data_json[..]),"signature":B64.encode(&r.response.signature[..]),"userHandle":B64.encode(&r.response.user_handle.as_ref().unwrap()[..])}})).unwrap();
+    store.finish_login(pending, &assertion, previous).await
+}
+
+#[tokio::test]
+#[ignore = "sh backend/test-postgres.sh"]
+async fn registration_login_rotation_and_revocation() {
+    let db = "slook_auth_test";
+    let owner = pool(db, true).await;
+    migrations().await.run(&owner).await.unwrap();
+    let app = pool(db, false).await;
+    let options = PgConnectOptions::new_without_pgpass()
+        .host("db-test")
+        .port(5432)
+        .database(db)
+        .username("slook_identity")
+        .password("test-identity")
+        .ssl_mode(PgSslMode::Disable);
+    let identity = PgPoolOptions::new()
+        .max_connections(3)
+        .connect_with(options)
+        .await
+        .unwrap();
+    assert!(
+        sqlx::query("SELECT digest FROM identity.session")
+            .execute(&app)
+            .await
+            .is_err()
+    );
+    assert!(
+        sqlx::query("SELECT * FROM slook.organization")
+            .execute(&identity)
+            .await
+            .is_err()
+    );
+    let store = IdentityStore::new(identity, PasskeyVerifier::new(ORIGIN).unwrap());
+    let setup = bootstrap::initialize(&owner, "Demo").await.unwrap();
+    assert!(matches!(
+        bootstrap::initialize(&owner, "Second").await,
+        Err(Error::Denied)
+    ));
+    assert_eq!(
+        store.authenticate(&setup.enrollment).await,
+        Err(Error::Denied)
+    );
+    let mut device_a = device();
+    let mut device_b = device();
+    let (options, first) = store
+        .start_enrollment(Authorization::FirstKey(&setup.enrollment))
+        .await
+        .unwrap();
+    let (other_options, other) = store
+        .start_enrollment(Authorization::FirstKey(&setup.enrollment))
+        .await
+        .unwrap();
+    let first_id = store
+        .finish_enrollment(first, &register(&mut device_a, options).await)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .finish_enrollment(other, &register(&mut device(), other_options).await)
+            .await,
+        Err(Error::Denied)
+    );
+    let session = login(&store, &mut device_a, None).await.unwrap();
+    let account = store.authenticate(&session).await.unwrap();
+    let key = slook_domain::ids::WorkspaceKey {
+        org: setup.organization.try_into().unwrap(),
+        id: setup.workspace.try_into().unwrap(),
+    };
+    assert_eq!(
+        slook_storage::workspace_name(&app, account, key)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("Demo")
+    );
+    let rotated = login(&store, &mut device_a, Some(&session)).await.unwrap();
+    assert_eq!(store.authenticate(&session).await, Err(Error::Denied));
+    assert_eq!(
+        store.revoke_key(&rotated, first_id).await,
+        Err(Error::LastKey)
+    );
+    let (options, extra) = store
+        .start_enrollment(Authorization::RecentSession(&rotated))
+        .await
+        .unwrap();
+    let second_id = store
+        .finish_enrollment(extra, &register(&mut device_b, options).await)
+        .await
+        .unwrap();
+    let session_b = login(&store, &mut device_b, None).await.unwrap();
+    store.revoke_key(&session_b, first_id).await.unwrap();
+    assert_eq!(store.list_keys(&session_b).await.unwrap(), vec![second_id]);
+    assert_eq!(store.authenticate(&rotated).await, Err(Error::Denied));
+    assert!(matches!(
+        login(&store, &mut device_a, None).await,
+        Err(Error::Denied)
+    ));
+    let another = login(&store, &mut device_b, None).await.unwrap();
+    store.logout(&another, true).await.unwrap();
+    assert_eq!(store.authenticate(&session_b).await, Err(Error::Denied));
+    assert_eq!(store.authenticate(&another).await, Err(Error::Denied));
+    let stale = login(&store, &mut device_b, None).await.unwrap();
+    sqlx::query("UPDATE identity.session SET issued_at=now()-interval '6 minutes' WHERE digest=$1")
+        .bind(stale.digest())
+        .execute(&owner)
+        .await
+        .unwrap();
+    assert!(matches!(
+        store
+            .start_enrollment(Authorization::RecentSession(&stale))
+            .await,
+        Err(Error::Denied)
+    ));
+    sqlx::query(
+        "UPDATE identity.session SET last_used_at=now()-interval '31 minutes' WHERE digest=$1",
+    )
+    .bind(stale.digest())
+    .execute(&owner)
+    .await
+    .unwrap();
+    assert_eq!(store.authenticate(&stale).await, Err(Error::Denied));
+    let active = login(&store, &mut device_b, None).await.unwrap();
+    sqlx::query("UPDATE identity.account SET state='disabled'")
+        .execute(&owner)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE identity.account SET state='active'")
+        .execute(&owner)
+        .await
+        .unwrap();
+    assert_eq!(store.authenticate(&active).await, Err(Error::Denied));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM identity.security_event WHERE kind='key_added'"
+        )
+        .fetch_one(&owner)
+        .await
+        .unwrap(),
+        2
+    );
+}
