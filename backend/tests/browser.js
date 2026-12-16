@@ -24,6 +24,9 @@ async ([org, workspace, code]) => {
     await request('GET', '/v1/me');
     const base = `/v1/organizations/${org}/workspaces/${workspace}`;
     await request('GET', base);
+    const spaces = `/v1/organizations/${org}/workspaces`;
+    await request('POST', spaces, { source_id: workspace, name: 'Research' }, 201);
+    check((await request('GET', spaces)).length === 2, 'workspace list');
     const channel = await request('POST', base + '/channels', { title: 'Test', private: true }, 201);
     const path = `${base}/channels/${channel.id}`;
     const messages = path + '/messages';
@@ -53,10 +56,16 @@ async ([org, workspace, code]) => {
     await waitSeq(2);
     const [first] = await request('GET', messages);
     check(first.text === 'Hello' && first.reactions.eyes === 1, 'history');
+    const { agent_id } = await request('POST', path + '/evidence-agent', undefined, 201);
+    const mission = await request('POST', path + '/missions', { agent_id, objective: 'Hello' }, 201);
+    const job = path + '/missions/' + mission.id;
+    const evidence = await request('POST', job);
+    check(evidence.sources[0].message_id === root.id, 'private evidence');
     await send(crypto.randomUUID(), 'Answer', first.thread_id);
     await request('PATCH', item, { text: 'Edited' }, 200, { 'If-Match': '"1"' });
     await request('DELETE', item, undefined, 200, { 'If-Match': '"2"' });
     await waitSeq(5);
+    check((await request('GET', job)).state === 'needs_review', 'obsolete citation');
     const results = await request('POST', base + '/search', { q: 'answer' });
     check(results.length === 1 && results[0].text === 'Answer', 'search');
     const changes = await request('GET', path + '/changes');

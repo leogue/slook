@@ -1,5 +1,9 @@
 # Agents du produit : délégation, exécution et mémoire
 
+## Pilote actuel : retrouver les preuves
+
+La [migration 10](../backend/migrations/0010_evidence.sql) et l’[API](api.md) implémentent une étape déterministe locale, demandée explicitement par le délégant. L’exécution et la journalisation sont atomiques. Le principal machine n’a ni compte humain ni jeton externe. Les citations sont des références réévaluées à la lecture. Il ne s’agit pas encore d’un modèle génératif ou d’un worker autonome ; les baux, budgets fournisseurs et approbations ci-dessous restent une cible.
+
 ## Première mission : expliquer sans agir
 
 Une humaine choisit un canal et demande l’origine d’une décision. L’agent lit les messages autorisés, propose un brouillon privé et cite les révisions. Si les sources se contredisent, il expose le désaccord. Si elles sont insuffisantes, il s’abstient. L’utilisatrice peut créer elle-même une décision dans ce même canal après relecture. Le pilote ne publie rien automatiquement.

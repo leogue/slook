@@ -6,11 +6,13 @@ use axum::{extract::Query, routing::patch};
 use serde::Deserialize;
 use slook_storage::messaging::{Error, Workspace};
 mod members;
+mod missions;
 pub(super) use members::workspaces;
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .merge(members::routes())
+        .merge(missions::routes())
         .route("/search", post(search))
         .route("/channels", get(list).post(create))
         .route("/channels/{channel}/join", post(join))
