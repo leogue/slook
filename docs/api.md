@@ -44,6 +44,30 @@ Préfixe : `/v1/organizations/{org}/workspaces/{workspace}/channels`. Les identi
 
 Chaque écriture de message ajoute un changement et une référence dans l’outbox dans la même transaction. Aucun worker de livraison ni historique des anciens textes à ce stade. La recherche est lexicale (`simple`), sans embeddings. Les canaux privés ne sont visibles que des participants, y compris pour un administrateur. Voir [migration 4](../backend/migrations/0004_messaging.sql).
 
+## Accès d’équipe et messages directs
+
+Pour **un nouvel utilisateur uniquement**, l’opérateur prépare un compte en attente. Remplacer les paramètres par les deux UUID du premier amorçage et le nom professionnel vérifié :
+
+```sh
+docker compose -f compose.dev.yaml run --rm --no-deps \
+  -e SLOOK_ORG_ID="$ORG" -e SLOOK_WORKSPACE_ID="$WORKSPACE" -e SLOOK_MEMBER_NAME="$NAME" \
+  migrate cargo run --locked -p slook-server -- provision
+```
+
+L’opérateur conserve l’ID du principal et remet le secret de première clé uniquement au destinataire. Après enrôlement et connexion, celui-ci communique le `account_id` de `/v1/me` à l’administrateur via un canal indépendant vérifié. Le compte reste sans accès à l’espace jusqu’à l’approbation. Il ne faut jamais rapprocher deux utilisateurs par leur nom. Ce parcours n’ajoute pas un compte préexistant à un autre tenant.
+
+Préfixe `/v1/organizations/{org}/workspaces/{workspace}`. Les commandes de gestion nécessitent une nouvelle authentification datant de moins de cinq minutes.
+
+| Route | Autorisation |
+|---|---|
+| `GET /members` | Membres actifs de cet espace : identité locale, rôle, nom, indicateur `self`. Aucune liaison de compte global exposée. |
+| `POST /members/{principal}/approve` | Administrateur ou propriétaire ; `{ "account_id": "…" }` vérifié, après première connexion du destinataire. |
+| `DELETE /members/{principal}` | Révoque un membre ordinaire de l’espace, pas son compte global. |
+| `PUT` ou `DELETE /channels/{channel}/members/{principal}` | Créateur participant du canal uniquement. L’ajout donne accès à l’historique ; le retrait d’un canal public ne supprime pas sa visibilité. |
+| `POST /directs` | `{ "principals": ["…"] }` : 1 à 9 autres membres, sans soi ni doublons. Retourne la conversation directe pour cette audience ; un groupe différent ouvre une autre discussion. |
+
+Pour les directs, reprendre `/channels/{channel}/messages` avec l’ID retourné. `GET /channels` inclut les directs accessibles et `direct_members` contient les ID locaux des participants d’origine. Un membre révoqué puis réintégré ne récupère pas ses anciens directs.
+
 ## Exploitation et limites
 
 - Mode `serve` : `SLOOK_APP_URL`, `SLOOK_IDENTITY_URL`, `SLOOK_ORIGIN` (HTTPS canonique sans slash final), `SLOOK_BIND` (par défaut `127.0.0.1:8080`). Le port HTTP interne ne doit pas être publié directement. Mode `migrate` et `init` : uniquement `SLOOK_MIGRATOR_URL` et, pour `init`, `SLOOK_ORG_NAME`. Les trois rôles sont séparés ; les mots de passe factices de Compose ne sont pas ceux des utilisateurs.

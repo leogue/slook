@@ -158,6 +158,31 @@ async fn registration_login_rotation_and_revocation() {
             .as_deref(),
         Some("Demo")
     );
+    let (principal, code) = bootstrap::provision(&owner, key, "New member")
+        .await
+        .unwrap();
+    let (options, pending) = store
+        .start_enrollment(Authorization::FirstKey(&code))
+        .await
+        .unwrap();
+    let mut guest = device();
+    store
+        .finish_enrollment(pending, &register(&mut guest, options).await)
+        .await
+        .unwrap();
+    let guest_token = login(&store, &mut guest, None).await.unwrap();
+    let guest_id = store.authenticate(&guest_token).await.unwrap();
+    let member = slook_storage::messaging::Workspace::new(&app, guest_id, key);
+    let admin = slook_storage::messaging::Workspace::new(&app, account, key);
+    assert!(member.members().await.is_err());
+    assert_eq!(admin.members().await.unwrap().len(), 1);
+    assert!(admin.approve(principal, account.into()).await.is_err());
+    admin.approve(principal, guest_id.into()).await.unwrap();
+    assert_eq!(member.members().await.unwrap().len(), 2);
+    assert!(member.revoke(principal).await.is_err());
+    admin.revoke(principal).await.unwrap();
+    assert!(member.members().await.is_err());
+    assert_eq!(store.authenticate(&guest_token).await, Ok(guest_id));
     let rotated = login(&store, &mut device_a, Some(&session)).await.unwrap();
     assert_eq!(store.authenticate(&session).await, Err(Error::Denied));
     assert_eq!(
@@ -216,8 +241,9 @@ async fn registration_login_rotation_and_revocation() {
     assert_eq!(store.authenticate(&active).await, Err(Error::Denied));
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM identity.security_event WHERE kind='key_added'"
+            "SELECT count(*) FROM identity.security_event WHERE kind='key_added' AND account_id=(SELECT account_id FROM identity.passkey WHERE id=$1)"
         )
+        .bind(first_id)
         .fetch_one(&owner)
         .await
         .unwrap(),

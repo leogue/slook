@@ -9,6 +9,43 @@ pub struct FirstOwner {
     pub enrollment: Token,
 }
 
+/// Stage a new human. The enrollment token alone never makes them an active member.
+pub async fn provision(
+    owner: &PgPool,
+    workspace: slook_domain::ids::WorkspaceKey,
+    name: &str,
+) -> Result<(Uuid, Token), Error> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+        return Err(Error::Denied);
+    }
+    let mut tx = owner.begin().await?;
+    let org = Uuid::from(workspace.org);
+    let ws = Uuid::from(workspace.id);
+    let principal = Uuid::now_v7();
+    let account = Uuid::now_v7();
+    let token = Token::generate()?;
+    sqlx::query("SELECT set_config('slook.org_id',$1,true)")
+        .bind(org.to_string())
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO identity.account(id,state) VALUES($1,'active')")
+        .bind(account)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO identity.enrollment(digest,account_id) VALUES($1,$2)")
+        .bind(token.digest())
+        .bind(account)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO slook.principal(org_id,id,kind,state,account_id,org_role,display_name) VALUES($1,$2,'human','pending',$3,'member',$4)")
+        .bind(org).bind(principal).bind(account).bind(name).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO slook.workspace_membership(org_id,workspace_id,principal_id,state) VALUES($1,$2,$3,'active')")
+        .bind(org).bind(ws).bind(principal).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok((principal, token))
+}
+
 /// Initialize an empty installation once, using a migration connection. The
 /// enrollment secret authorizes only the first public key, not a session.
 pub async fn initialize(owner: &PgPool, name: &str) -> Result<FirstOwner, Error> {

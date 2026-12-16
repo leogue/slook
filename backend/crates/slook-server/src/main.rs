@@ -43,6 +43,28 @@ async fn run() -> Result<()> {
                 setup.enrollment.expose()
             );
         }
+        Some("provision") => {
+            let owner = pool("SLOOK_MIGRATOR_URL", "slook_migrator").await?;
+            let org = uuid::Uuid::parse_str(&setting("SLOOK_ORG_ID")?)
+                .map_err(|_| "invalid organization")?;
+            let id = uuid::Uuid::parse_str(&setting("SLOOK_WORKSPACE_ID")?)
+                .map_err(|_| "invalid workspace")?;
+            let workspace = slook_domain::ids::WorkspaceKey {
+                org: org.try_into().map_err(|_| "invalid organization")?,
+                id: id.try_into().map_err(|_| "invalid workspace")?,
+            };
+            let (principal, token) = slook_storage::bootstrap::provision(
+                &owner,
+                workspace,
+                &setting("SLOOK_MEMBER_NAME")?,
+            )
+            .await
+            .map_err(|_| "provisioning refused or unavailable")?;
+            println!(
+                "Pending principal: {principal}\nFirst key authorization (10 min, keep private): {}",
+                token.expose()
+            );
+        }
         Some("serve") => {
             let data = pool("SLOOK_APP_URL", "slook_app").await?;
             let identity = pool("SLOOK_IDENTITY_URL", "slook_identity").await?;
@@ -59,7 +81,7 @@ async fn run() -> Result<()> {
                 .await
                 .map_err(|_| "server stopped unexpectedly")?;
         }
-        _ => return Err("usage: slook-server migrate | init | serve"),
+        _ => return Err("usage: slook-server migrate | init | provision | serve"),
     }
     Ok(())
 }

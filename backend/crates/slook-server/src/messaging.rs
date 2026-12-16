@@ -5,9 +5,11 @@ use super::{
 use axum::{extract::Query, routing::patch};
 use serde::Deserialize;
 use slook_storage::messaging::{Error, Workspace};
+mod members;
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
+        .merge(members::routes())
         .route("/channels", get(list).post(create))
         .route("/channels/{channel}/join", post(join))
         .route("/channels/{channel}/messages", get(history).post(send))
