@@ -2,7 +2,7 @@
 
 Plateforme de collaboration pour les équipes qui souhaitent quitter Slack sans perdre l’historique, les droits d’accès ni le contexte de leurs décisions.
 
-**État : initialisation du backend.** Le monorepo contient un [workspace Rust](backend/README.md), un [emplacement pour le futur frontend](frontend/README.md), l’infrastructure de développement et les spécifications. La CLI affiche son aide et sa version ; ni l’import ni le serveur ne sont encore implémentés.
+**État : initialisation du backend.** Le monorepo contient un [workspace Rust](backend/README.md), un [emplacement pour le futur frontend](frontend/README.md), l’infrastructure de développement et les spécifications. La CLI `slook-import inspect` analyse un export Slack public décompressé et produit un rapport JSON agrégé. Elle ne modifie pas les données. L’import en base et le serveur ne sont pas encore implémentés.
 
 ## Démarrage avec Docker Compose
 

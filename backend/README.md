@@ -1,6 +1,17 @@
 # Backend Rust
 
-Workspace Cargo autonome. Le premier binaire `slook-import` gère uniquement `--help` et `--version`. Voir le [contrat prévu](../docs/migration/contract.md). Pas encore d’API ou de connexion SQL.
+Workspace Cargo autonome. `slook-import inspect` analyse les canaux publics d’un dossier Slack décompressé sous macOS ou Linux. Pas encore d’API ou de connexion SQL.
+
+## Inspecter un dossier (depuis la racine)
+
+Construire le binaire avant de lui présenter les données. Le binaire n’utilise pas le réseau, contrairement au premier téléchargement des dépendances Cargo.
+
+```sh
+cargo build --manifest-path backend/Cargo.toml --locked -p slook-import
+backend/target/debug/slook-import inspect --source "/chemin/vers/export" --format json
+```
+
+Choisir directement le dossier contenant `users.json` (ou `org_users.json`) et `channels.json`, pas le ZIP. Ne pas modifier le dossier pendant la lecture. Le [contrat d’inspection](../docs/migration/contract.md) détaille les limites et les codes de sortie. Le rapport ne contient que des compteurs et des statuts, mais ces agrégats peuvent eux-mêmes être confidentiels.
 
 ## Docker Compose (depuis la racine du dépôt)
 
