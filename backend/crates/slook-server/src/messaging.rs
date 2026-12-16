@@ -6,6 +6,7 @@ use axum::{extract::Query, routing::patch};
 use serde::Deserialize;
 use slook_storage::messaging::{Error, Workspace};
 mod members;
+pub(super) use members::workspaces;
 
 pub(super) fn routes() -> Router<App> {
     Router::new()

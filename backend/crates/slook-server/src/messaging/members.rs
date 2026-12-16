@@ -6,11 +6,66 @@ use crate::session;
 use axum::routing::{delete, put};
 use serde::Deserialize;
 
+pub(crate) fn workspaces() -> axum::routing::MethodRouter<App> {
+    get(list_workspaces).post(create_workspace)
+}
+async fn list_workspaces(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(org): Path<Uuid>,
+) -> Api<Json<Vec<Value>>> {
+    let actor = crate::account(&app, &headers).await?;
+    let rows = slook_storage::workspaces(
+        &app.data,
+        actor,
+        org.try_into().map_err(|_| StatusCode::NOT_FOUND)?,
+    )
+    .await
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(Json(rows))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewWorkspace {
+    source_id: Uuid,
+    name: String,
+}
+async fn create_workspace(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(org): Path<Uuid>,
+    Json(body): Json<NewWorkspace>,
+) -> Api<(StatusCode, Json<Value>)> {
+    let id = recent(&app, &headers, org, body.source_id)
+        .await?
+        .create_workspace(&body.name)
+        .await
+        .map_err(status)?;
+    Ok((StatusCode::CREATED, Json(json!({"id":id}))))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Share {
+    source_id: Uuid,
+}
+async fn share(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((org, ws, principal)): Path<(Uuid, Uuid, Uuid)>,
+    Json(body): Json<Share>,
+) -> Api<StatusCode> {
+    recent(&app, &headers, org, body.source_id)
+        .await?
+        .share_workspace(ws, principal)
+        .await
+        .map_err(status)?;
+    Ok(StatusCode::NO_CONTENT)
+}
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/members", get(directory))
         .route("/members/{principal}/approve", post(approve))
-        .route("/members/{principal}", delete(revoke))
+        .route("/members/{principal}", delete(revoke).put(share))
         .route("/directs", post(direct))
         .route(
             "/channels/{channel}/members/{principal}",

@@ -64,6 +64,12 @@ Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}` :
 - `GET /live` ouvre un WebSocket sécurisé avec cookie et `Origin` exact obligatoire. Le serveur envoie uniquement `{"seq":42}` à la connexion puis lorsque la position change. Ne pas enregistrer cette indication comme curseur de lecture : récupérer `/changes?after=…` jusqu’à rattrapage et conserver le dernier changement effectivement traité. Reprendre ainsi après chaque reconnexion.
 - Chaque indication requiert une nouvelle vérification de session et de visibilité. Le contrôle périodique (15 s) rattrape aussi les écritures des autres processus sans prolonger la session. Plafond de 256 connexions par processus. Aucun envoi de contenu ni commande métier sur ce flux.
 
+## Espaces d’une organisation
+
+`GET /v1/organizations/{org}/workspaces` retourne seulement les espaces auxquels le compte actif appartient. Sur le même chemin, `POST` avec `{"source_id":"…","name":"Recherche"}` crée un espace dont le seul membre initial est le créateur. Celui-ci doit être administrateur ou propriétaire, membre de l’espace source et récemment authentifié.
+
+Pour donner accès à un membre ordinaire existant, `PUT /v1/organizations/{org}/workspaces/{destination}/members/{principal}` avec `{"source_id":"…"}`. L’administrateur doit appartenir aux deux espaces et partager l’espace source avec le destinataire. Une réadhésion redonne accès aux canaux publics mais ne reconstitue pas les participations privées. La révocation dans un espace ne retire pas les autres adhésions.
+
 ## Accès d’équipe et messages directs
 
 Pour **un nouvel utilisateur uniquement**, l’opérateur prépare un compte en attente. Remplacer les paramètres par les deux UUID du premier amorçage et le nom professionnel vérifié :

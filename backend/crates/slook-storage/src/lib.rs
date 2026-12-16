@@ -5,7 +5,7 @@ pub mod bootstrap;
 pub mod identity;
 pub mod messaging;
 
-use slook_domain::ids::{AccountId, WorkspaceKey};
+use slook_domain::ids::{AccountId, OrganizationId, WorkspaceKey};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -17,16 +17,36 @@ async fn begin_scope(
     account: AccountId,
     workspace: WorkspaceKey,
 ) -> Result<Transaction<'_, Postgres>, sqlx::Error> {
+    begin_organization(pool, account, workspace.org).await
+}
+
+async fn begin_organization(
+    pool: &PgPool,
+    account: AccountId,
+    org: OrganizationId,
+) -> Result<Transaction<'_, Postgres>, sqlx::Error> {
     let mut tx = pool.begin().await?;
     sqlx::query(
         "SELECT set_config('slook.org_id', $1::uuid::text, true),
                 set_config('slook.account_id', $2::uuid::text, true)",
     )
-    .bind(Uuid::from(workspace.org))
+    .bind(Uuid::from(org))
     .bind(Uuid::from(account))
     .execute(&mut *tx)
     .await?;
     Ok(tx)
+}
+
+pub async fn workspaces(
+    pool: &PgPool,
+    account: AccountId,
+    org: OrganizationId,
+) -> Result<Vec<serde_json::Value>, sqlx::Error> {
+    let mut tx = begin_organization(pool, account, org).await?;
+    let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'name',name) FROM slook.workspace WHERE org_id=$1 ORDER BY id")
+        .bind(Uuid::from(org)).fetch_all(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(rows)
 }
 
 /// Absent, suspended, and inaccessible workspaces have the same outcome.

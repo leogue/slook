@@ -2,6 +2,35 @@ use super::{Error, Result, Value, Workspace};
 use uuid::Uuid;
 
 impl Workspace<'_> {
+    pub async fn create_workspace(&self, name: &str) -> Result<Uuid> {
+        let title = name.trim();
+        if title.is_empty() || title.chars().count() > 100 || title.chars().any(char::is_control) {
+            return Err(Error::Invalid);
+        }
+        let mut tx = self.transaction().await?;
+        let destination = Uuid::now_v7();
+        sqlx::query("SELECT slook.create_workspace($1,$2,$3,$4)")
+            .bind(self.org())
+            .bind(self.id())
+            .bind(destination)
+            .bind(title)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(destination)
+    }
+    pub async fn share_workspace(&self, destination: Uuid, target: Uuid) -> Result<()> {
+        let mut tx = self.transaction().await?;
+        sqlx::query("SELECT slook.share_workspace($1,$2,$3,$4)")
+            .bind(self.org())
+            .bind(self.id())
+            .bind(destination)
+            .bind(target)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
     pub async fn members(&self) -> Result<Vec<Value>> {
         let mut tx = self.transaction().await?;
         let rows = sqlx::query_scalar("SELECT * FROM slook.members($1,$2)")
