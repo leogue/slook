@@ -1,0 +1,51 @@
+# Independent, loopback-only demo. Never use these credentials outside Docker dev.
+name: slook-local
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: local-dev-only
+    volumes:
+      - local-db:/var/lib/postgresql/data
+      - ./infra/postgres/dev-bootstrap.sql:/docker-entrypoint-initdb.d/10-dev.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  migrate:
+    extends:
+      file: compose.yaml
+      service: backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SLOOK_MIGRATOR_URL: postgres://slook_migrator:dev-owner@postgres/slook_local
+      SLOOK_ORG_NAME: Slook Local
+    command: ["cargo", "run", "--locked", "-p", "slook-server", "--", "migrate"]
+  api:
+    extends:
+      file: compose.yaml
+      service: backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      SLOOK_IDENTITY_URL: postgres://slook_identity:dev-identity@postgres/slook_local
+      SLOOK_APP_URL: postgres://slook_app:dev-app@postgres/slook_local
+      SLOOK_ORIGIN: https://localhost:8443
+      SLOOK_BIND: 0.0.0.0:8080
+    command: ["cargo", "run", "--locked", "-p", "slook-server", "--", "serve"]
+  gateway:
+    image: caddy:2-alpine
+    depends_on: [api]
+    ports: ["127.0.0.1:8443:8443"]
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - local-tls:/data
+volumes:
+  local-db:
+  local-tls:
+  cargo-target:
+  cargo-registry:

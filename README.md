@@ -9,7 +9,7 @@ Plateforme de collaboration pour les équipes qui souhaitent quitter Slack sans 
 - `slook-storage` vérifie l’accès aux espaces dans PostgreSQL.
 - `slook-auth` vérifie en mémoire l’enregistrement et l’authentification par [passkey](docs/passkeys.md), sans délivrer de session.
 
-L’import en base et le serveur HTTP ne sont pas encore implémentés.
+- `slook-server` expose l’[API HTTP locale](docs/api.md) avec passkeys, sessions et accès aux espaces. L’import en base n’est pas encore implémenté.
 
 ## Démarrage avec Docker Compose
 
