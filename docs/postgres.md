@@ -35,4 +35,10 @@ Chaque table métier a une politique **restrictive** `tenant_boundary` pour `USI
 
 Le futur adaptateur WebAuthn devra dériver `AccountId` de la session, jamais d’un champ fourni par le client. Les variables de session PostgreSQL ne sont pas des secrets ni des identités infalsifiables : un code capable d’exécuter du SQL arbitraire sous le rôle applicatif peut les changer. Pas de SQL utilisateur, pas de `SET` de session persistant, pas de réutilisation de la décision pour une écriture. Une révocation est visible à la prochaine lecture après commit, pas rétroactivement sur une réponse déjà partie.
 
-**Restent à implémenter dans le plan métier** : rôles machine et délégations, cas d’usage d’écriture atomiques, incrément de `access_epoch`, contrôle de l’état du responsable des agents, conversations et tests de concurrence. Ne pas élargir les politiques du lecteur humain pour faire fonctionner un worker.
+## Migration 4 — canaux, fils et messages
+
+`0004_messaging.sql` n’accorde aucune écriture directe à `slook_app`. Les commandes SQL autorisées s’exécutent sous le rôle propriétaire non-superutilisateur, avec `search_path` fixé, objets qualifiés et `EXECUTE` retiré à `PUBLIC`. La RLS restrictive reste active, mais les politiques de maintenance permettent de voir les lignes de l’organisation. Chaque commande doit donc contrôler à nouveau le compte, le principal, l’espace et l’audience. Ne jamais autoriser le rôle HTTP à appeler les fonctions internes de verrouillage.
+
+La publication verrouille le canal pour ordonner les changements et contrôler une clé d’idempotence. Le reçu contient une empreinte et non le texte. Les éditions écrasent le corps courant ; le journal et l’outbox contiennent des références. L’effacement ne constitue pas un effacement immédiat des sauvegardes. Une révocation d’espace supprime les participations pour ne pas restaurer les accès privés lors d’une réadhésion. Tests : [rejeu concurrent, isolement, suppression, révocation](../backend/crates/slook-storage/tests/support/messaging.rs).
+
+**Restent à implémenter** : rôles machine et délégations, incrément de `access_epoch`, contrôle du responsable des agents, livraison asynchrone et politique de rétention. Ne pas élargir les politiques du lecteur humain pour faire fonctionner un worker.

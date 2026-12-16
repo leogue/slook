@@ -3,6 +3,7 @@
 
 pub mod bootstrap;
 pub mod identity;
+pub mod messaging;
 
 use slook_domain::ids::{AccountId, WorkspaceKey};
 use sqlx::{PgPool, Postgres, Transaction};

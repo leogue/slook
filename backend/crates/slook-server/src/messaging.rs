@@ -1,0 +1,205 @@
+use super::{
+    Api, App, HeaderMap, Json, Path, Router, State, StatusCode, Uuid, Value, WorkspaceKey, account,
+    get, json, post,
+};
+use axum::{extract::Query, routing::patch};
+use serde::Deserialize;
+use slook_storage::messaging::{Error, Workspace};
+
+pub(super) fn routes() -> Router<App> {
+    Router::new()
+        .route("/channels", get(list).post(create))
+        .route("/channels/{channel}/join", post(join))
+        .route("/channels/{channel}/messages", get(history).post(send))
+        .route(
+            "/channels/{channel}/messages/{message}",
+            patch(edit).delete(remove),
+        )
+        .route("/channels/{channel}/changes", get(changes))
+}
+
+fn status(err: Error) -> StatusCode {
+    match err {
+        Error::Invisible => StatusCode::NOT_FOUND,
+        Error::Invalid => StatusCode::UNPROCESSABLE_ENTITY,
+        Error::Conflict => StatusCode::CONFLICT,
+        Error::Stale => StatusCode::PRECONDITION_FAILED,
+        Error::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+
+#[derive(Deserialize)]
+struct Target {
+    org: Uuid,
+    workspace: Uuid,
+    channel: Uuid,
+}
+#[derive(Deserialize)]
+struct MessageTarget {
+    org: Uuid,
+    workspace: Uuid,
+    channel: Uuid,
+    message: Uuid,
+}
+async fn scope<'a>(app: &'a App, headers: &HeaderMap, org: Uuid, id: Uuid) -> Api<Workspace<'a>> {
+    let actor = account(app, headers).await?;
+    let key = WorkspaceKey {
+        org: org.try_into().map_err(|_| StatusCode::NOT_FOUND)?,
+        id: id.try_into().map_err(|_| StatusCode::NOT_FOUND)?,
+    };
+    Ok(Workspace::new(&app.data, actor, key))
+}
+async fn list(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(Uuid, Uuid)>,
+) -> Api<Json<Vec<Value>>> {
+    Ok(Json(
+        scope(&app, &headers, org, id)
+            .await?
+            .channels()
+            .await
+            .map_err(status)?,
+    ))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewChannel {
+    title: String,
+    private: bool,
+}
+async fn create(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<NewChannel>,
+) -> Api<(StatusCode, Json<Value>)> {
+    let id = scope(&app, &headers, org, id)
+        .await?
+        .create(&body.title, body.private)
+        .await
+        .map_err(status)?;
+    Ok((StatusCode::CREATED, Json(json!({"id":id}))))
+}
+async fn join(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(t): Path<Target>,
+) -> Api<StatusCode> {
+    scope(&app, &headers, t.org, t.workspace)
+        .await?
+        .join(t.channel)
+        .await
+        .map_err(status)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewMessage {
+    text: String,
+    thread_id: Option<Uuid>,
+}
+fn single<'a>(headers: &'a HeaderMap, name: &str) -> Api<&'a str> {
+    let mut values = headers.get_all(name).iter();
+    let first = values.next().ok_or(StatusCode::PRECONDITION_REQUIRED)?;
+    if values.next().is_some() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    first.to_str().map_err(|_| StatusCode::BAD_REQUEST)
+}
+async fn send(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(t): Path<Target>,
+    Json(body): Json<NewMessage>,
+) -> Api<(StatusCode, Json<Value>)> {
+    let target = scope(&app, &headers, t.org, t.workspace).await?;
+    let key = Uuid::parse_str(single(&headers, "idempotency-key")?)
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let id = target
+        .post(t.channel, key, body.thread_id, body.text)
+        .await
+        .map_err(status)?;
+    Ok((StatusCode::CREATED, Json(json!({"id":id}))))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Filter {
+    #[serde(default)]
+    after: i64,
+    thread_id: Option<Uuid>,
+    q: Option<String>,
+}
+async fn history(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(t): Path<Target>,
+    Query(f): Query<Filter>,
+) -> Api<Json<Vec<Value>>> {
+    let items = scope(&app, &headers, t.org, t.workspace)
+        .await?
+        .messages(t.channel, f.after, f.thread_id, f.q.as_deref())
+        .await
+        .map_err(status)?;
+    Ok(Json(items))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Cursor {
+    #[serde(default)]
+    after: i64,
+}
+async fn changes(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(t): Path<Target>,
+    Query(c): Query<Cursor>,
+) -> Api<Json<Vec<Value>>> {
+    let items = scope(&app, &headers, t.org, t.workspace)
+        .await?
+        .changes(t.channel, c.after)
+        .await
+        .map_err(status)?;
+    Ok(Json(items))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Edit {
+    text: String,
+}
+async fn edit(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(t): Path<MessageTarget>,
+    Json(body): Json<Edit>,
+) -> Api<Json<Value>> {
+    revise(&app, &headers, t, Some(&body.text)).await
+}
+async fn remove(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(t): Path<MessageTarget>,
+) -> Api<Json<Value>> {
+    revise(&app, &headers, t, None).await
+}
+async fn revise(
+    app: &App,
+    headers: &HeaderMap,
+    t: MessageTarget,
+    text: Option<&str>,
+) -> Api<Json<Value>> {
+    let target = scope(app, headers, t.org, t.workspace).await?;
+    let tag = single(headers, "if-match")?;
+    let expected = tag
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .and_then(|v| v.parse::<i64>().ok())
+        .filter(|v| *v > 0)
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    let version = target
+        .revise(t.channel, t.message, expected, text)
+        .await
+        .map_err(status)?;
+    Ok(Json(json!({"version":version})))
+}
