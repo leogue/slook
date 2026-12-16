@@ -44,6 +44,12 @@ Préfixe : `/v1/organizations/{org}/workspaces/{workspace}/channels`. Les identi
 
 Chaque écriture de message ajoute un changement et une référence dans l’outbox dans la même transaction. Aucun worker de livraison ni historique des anciens textes à ce stade. La recherche est lexicale (`simple`), sans embeddings. Les canaux privés ne sont visibles que des participants, y compris pour un administrateur. Voir [migration 4](../backend/migrations/0004_messaging.sql).
 
+## Lecture et sourdine
+
+`GET /channels` inclut `last_seq` et, pour les participants, `read_seq`, `unread` et `muted` (sinon `null`). `unread` compte les messages encore visibles des autres, réponses comprises, après le curseur personnel ; les éditions et réactions ne créent pas de non-lus. À l’adhésion, le curseur démarre à zéro. Un retrait supprime ces préférences.
+
+`PATCH /channels/{channel}/read-state` accepte `{"read_seq":12,"muted":true}` ou un seul des deux champs. Le serveur renvoie `read_seq` après mise à jour. Le curseur ne recule jamais et ne peut pas dépasser `last_seq`. Une synchronisation en arrière-plan ne doit pas marquer les messages comme lus. La sourdine est une préférence privée, sans effet sur la synchronisation ni sur le décompte ; aucun service de notification externe n’est encore connecté.
+
 ## Réactions et temps réel
 
 Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}` :

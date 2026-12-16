@@ -59,6 +59,25 @@ impl<'a> Workspace<'a> {
         Ok(begin_scope(self.pool, self.account, self.key).await?)
     }
 
+    pub async fn read_state(
+        &self,
+        channel: Uuid,
+        seq: Option<i64>,
+        muted: Option<bool>,
+    ) -> Result<i64> {
+        let mut tx = self.transaction().await?;
+        let read = sqlx::query_scalar("SELECT slook.set_read_state($1,$2,$3,$4,$5)")
+            .bind(self.org())
+            .bind(self.id())
+            .bind(channel)
+            .bind(seq)
+            .bind(muted)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(read)
+    }
+
     pub async fn channels(&self) -> Result<Vec<Value>> {
         let mut tx = self.transaction().await?;
         let visible = sqlx::query_scalar::<_, bool>(
@@ -72,8 +91,12 @@ impl<'a> Workspace<'a> {
             return Err(Error::Invisible);
         }
         let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',c.id,'title',c.title,'kind',c.kind,'archived',c.archived,'direct_members',c.direct_members,
-            'joined',EXISTS(SELECT FROM slook.participant p WHERE (p.org_id,p.conversation_id)=(c.org_id,c.id)))
-            FROM slook.conversation c WHERE c.org_id=$1 AND c.workspace_id=$2 ORDER BY c.id")
+            'joined',p.principal_id IS NOT NULL,'read_seq',p.read_seq,'muted',p.muted,'last_seq',c.last_seq,
+            'unread',CASE WHEN p.principal_id IS NOT NULL THEN (SELECT count(*) FROM slook.message m
+              WHERE m.org_id=c.org_id AND m.conversation_id=c.id AND m.seq>p.read_seq
+              AND m.author_id<>p.principal_id AND m.body IS NOT NULL) END)
+            FROM slook.conversation c LEFT JOIN slook.participant p ON (p.org_id,p.conversation_id)=(c.org_id,c.id)
+            WHERE c.org_id=$1 AND c.workspace_id=$2 ORDER BY c.id")
             .bind(self.org()).bind(self.id()).fetch_all(&mut *tx).await?;
         tx.commit().await?;
         Ok(rows)

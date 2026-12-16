@@ -12,6 +12,7 @@ pub(super) fn routes() -> Router<App> {
         .merge(members::routes())
         .route("/channels", get(list).post(create))
         .route("/channels/{channel}/join", post(join))
+        .route("/channels/{channel}/read-state", patch(read_state))
         .route("/channels/{channel}/messages", get(history).post(send))
         .route(
             "/channels/{channel}/messages/{message}",
@@ -99,6 +100,25 @@ async fn join(
         .await
         .map_err(status)?;
     Ok(StatusCode::NO_CONTENT)
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadState {
+    read_seq: Option<i64>,
+    muted: Option<bool>,
+}
+async fn read_state(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(t): Path<Target>,
+    Json(body): Json<ReadState>,
+) -> Api<Json<Value>> {
+    let read = scope(&app, &headers, t.org, t.workspace)
+        .await?
+        .read_state(t.channel, body.read_seq, body.muted)
+        .await
+        .map_err(status)?;
+    Ok(Json(json!({"read_seq":read})))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

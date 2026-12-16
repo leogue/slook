@@ -109,7 +109,28 @@ async fn posts_replies_revisions_and_revocation() {
         bob.react(public, root, "👍", true).await,
         Err(Error::Invisible)
     );
+    assert_eq!(
+        bob.read_state(public, Some(1), None).await,
+        Err(Error::Invisible)
+    );
     bob.join(public).await.unwrap();
+    let channel = |rows: Vec<serde_json::Value>| {
+        rows.into_iter()
+            .find(|row| row["id"] == public.to_string())
+            .unwrap()
+    };
+    assert_eq!(channel(bob.channels().await.unwrap())["unread"], 1);
+    assert_eq!(channel(alice.channels().await.unwrap())["unread"], 0);
+    assert_eq!(
+        bob.read_state(public, Some(2), None).await,
+        Err(Error::Invalid)
+    );
+    assert_eq!(bob.read_state(public, Some(1), Some(true)).await, Ok(1));
+    assert_eq!(bob.read_state(public, Some(0), None).await, Ok(1));
+    let state = channel(bob.channels().await.unwrap());
+    assert_eq!(state["muted"], true);
+    assert_eq!(state["unread"], 0);
+    assert_eq!(channel(alice.channels().await.unwrap())["muted"], false);
     bob.post(public, key(14), Some(thread), "Reply".into())
         .await
         .unwrap();
@@ -121,6 +142,8 @@ async fn posts_replies_revisions_and_revocation() {
         bob.react(public, root, "👍", true).await.unwrap();
     }
     assert_eq!(alice.head(public).await, Ok(3));
+    assert_eq!(channel(alice.channels().await.unwrap())["unread"], 1);
+    assert_eq!(channel(bob.channels().await.unwrap())["unread"], 0);
     assert_eq!(
         alice.messages(public, 0, None, None).await.unwrap()[0]["reactions"]["👍"],
         1
