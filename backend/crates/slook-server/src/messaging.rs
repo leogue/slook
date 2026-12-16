@@ -18,6 +18,11 @@ pub(super) fn routes() -> Router<App> {
             patch(edit).delete(remove),
         )
         .route("/channels/{channel}/changes", get(changes))
+        .route("/channels/{channel}/live", get(crate::live::subscribe))
+        .route(
+            "/channels/{channel}/messages/{message}/reactions/{emoji}",
+            axum::routing::put(reaction).delete(reaction),
+        )
 }
 
 fn status(err: Error) -> StatusCode {
@@ -122,6 +127,7 @@ async fn send(
         .post(t.channel, key, body.thread_id, body.text)
         .await
         .map_err(status)?;
+    app.live.signal(t.org, t.workspace, t.channel);
     Ok((StatusCode::CREATED, Json(json!({"id":id}))))
 }
 
@@ -203,5 +209,34 @@ async fn revise(
         .revise(t.channel, t.message, expected, text)
         .await
         .map_err(status)?;
+    app.live.signal(t.org, t.workspace, t.channel);
     Ok(Json(json!({"version":version})))
+}
+
+#[derive(Deserialize)]
+struct Reaction {
+    org: Uuid,
+    workspace: Uuid,
+    channel: Uuid,
+    message: Uuid,
+    emoji: String,
+}
+async fn reaction(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(t): Path<Reaction>,
+    method: axum::http::Method,
+) -> Api<StatusCode> {
+    let target = scope(&app, &headers, t.org, t.workspace).await?;
+    target
+        .react(
+            t.channel,
+            t.message,
+            &t.emoji,
+            method == axum::http::Method::PUT,
+        )
+        .await
+        .map_err(status)?;
+    app.live.signal(t.org, t.workspace, t.channel);
+    Ok(StatusCode::NO_CONTENT)
 }

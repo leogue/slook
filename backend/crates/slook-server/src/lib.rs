@@ -1,5 +1,6 @@
 //! Same-origin HTTP adapter. TLS must terminate at the trusted ingress.
 mod flows;
+mod live;
 mod messaging;
 use axum::{
     Json, Router,
@@ -31,6 +32,7 @@ struct App {
     identity: IdentityStore,
     data: PgPool,
     flows: Flows,
+    live: live::Hub,
 }
 
 pub fn router(origin: &str, identity: PgPool, data: PgPool) -> Result<Router, slook_auth::Error> {
@@ -40,8 +42,13 @@ pub fn router(origin: &str, identity: PgPool, data: PgPool) -> Result<Router, sl
         identity: IdentityStore::new(identity, verifier),
         data,
         flows: Flows::default(),
+        live: live::Hub::new(),
     };
     Ok(Router::new()
+        .route(
+            "/",
+            get(|| async { Json(json!({"service":"slook","api":"/v1"})) }),
+        )
         .route("/healthz", get(|| async { StatusCode::NO_CONTENT }))
         .route("/v1/auth/register/start", post(register_start))
         .route("/v1/auth/register/finish", post(register_finish))
@@ -90,7 +97,7 @@ async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
     );
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+        HeaderValue::from_static("default-src 'none'; connect-src 'self'; frame-ancestors 'none'"),
     );
     res
 }

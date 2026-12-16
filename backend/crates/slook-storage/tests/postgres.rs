@@ -264,7 +264,7 @@ async fn fresh_install_and_human_access() {
 async fn upgrade_preserves_accounts_and_restrictive_policies_survive_extra_grants() {
     let owner = pool("slook_upgrade", true).await;
     let migrator = migrations().await;
-    migrator.run_to(4, &owner).await.unwrap();
+    migrator.run_to(5, &owner).await.unwrap();
     sqlx::query("INSERT INTO identity.account(id,state) VALUES ($1,'active')")
         .bind(key(9))
         .execute(&owner)

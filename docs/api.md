@@ -44,6 +44,14 @@ Préfixe : `/v1/organizations/{org}/workspaces/{workspace}/channels`. Les identi
 
 Chaque écriture de message ajoute un changement et une référence dans l’outbox dans la même transaction. Aucun worker de livraison ni historique des anciens textes à ce stade. La recherche est lexicale (`simple`), sans embeddings. Les canaux privés ne sont visibles que des participants, y compris pour un administrateur. Voir [migration 4](../backend/migrations/0004_messaging.sql).
 
+## Réactions et temps réel
+
+Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}` :
+
+- `PUT` ou `DELETE /messages/{message}/reactions/{emoji}` (segment encodé, sans corps) ajoute ou retire sa propre réaction. Opération idempotente réservée aux participants ; 64 octets par symbole, 64 symboles différents par message. L’historique et les changements renvoient les compteurs `reactions`. Un changement `reactions` avance `seq`, pas la version du texte.
+- `GET /live` ouvre un WebSocket sécurisé avec cookie et `Origin` exact obligatoire. Le serveur envoie uniquement `{"seq":42}` à la connexion puis lorsque la position change. Ne pas enregistrer cette indication comme curseur de lecture : récupérer `/changes?after=…` jusqu’à rattrapage et conserver le dernier changement effectivement traité. Reprendre ainsi après chaque reconnexion.
+- Chaque indication requiert une nouvelle vérification de session et de visibilité. Le contrôle périodique (15 s) rattrape aussi les écritures des autres processus sans prolonger la session. Plafond de 256 connexions par processus. Aucun envoi de contenu ni commande métier sur ce flux.
+
 ## Accès d’équipe et messages directs
 
 Pour **un nouvel utilisateur uniquement**, l’opérateur prépare un compte en attente. Remplacer les paramètres par les deux UUID du premier amorçage et le nom professionnel vérifié :

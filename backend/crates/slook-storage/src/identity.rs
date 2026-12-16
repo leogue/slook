@@ -236,6 +236,16 @@ impl IdentityStore {
         account.try_into().map_err(|_| Error::Unavailable)
     }
 
+    /// Background delivery must not extend an otherwise idle session.
+    pub async fn check_session(&self, token: &Token) -> Result<AccountId> {
+        let account=sqlx::query_scalar::<_,Uuid>("SELECT s.account_id FROM identity.session s
+            JOIN identity.account a ON a.id=s.account_id JOIN identity.passkey k ON k.id=s.passkey_id
+            WHERE s.digest=$1 AND a.state='active' AND k.rp_id=$2 AND k.revoked_at IS NULL AND s.revoked_at IS NULL
+            AND s.expires_at>clock_timestamp() AND s.last_used_at>clock_timestamp()-interval '30 minutes'")
+            .bind(token.digest()).bind(self.verifier.rp_id()).fetch_optional(&self.pool).await?.ok_or(Error::Denied)?;
+        account.try_into().map_err(|_| Error::Unavailable)
+    }
+
     pub async fn authenticate(&self, token: &Token) -> Result<AccountId> {
         let account=sqlx::query_scalar::<_,Uuid>("UPDATE identity.session s SET last_used_at=clock_timestamp()
             FROM identity.account a, identity.passkey k WHERE s.digest=$1 AND a.id=s.account_id AND a.state='active'

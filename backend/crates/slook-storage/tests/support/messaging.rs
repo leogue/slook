@@ -100,6 +100,15 @@ async fn posts_replies_revisions_and_revocation() {
             .await,
         Err(Error::Invisible)
     );
+    assert_eq!(other.head(public).await, Err(Error::Invisible));
+    assert_eq!(
+        other.react(public, root, "👍", true).await,
+        Err(Error::Invisible)
+    );
+    assert_eq!(
+        bob.react(public, root, "👍", true).await,
+        Err(Error::Invisible)
+    );
     bob.join(public).await.unwrap();
     bob.post(public, key(14), Some(thread), "Reply".into())
         .await
@@ -108,6 +117,19 @@ async fn posts_replies_revisions_and_revocation() {
         bob.revise(public, root, 1, None).await,
         Err(Error::Invisible)
     );
+    for _ in 0..2 {
+        bob.react(public, root, "👍", true).await.unwrap();
+    }
+    assert_eq!(alice.head(public).await, Ok(3));
+    assert_eq!(
+        alice.messages(public, 0, None, None).await.unwrap()[0]["reactions"]["👍"],
+        1
+    );
+    for _ in 0..2 {
+        bob.react(public, root, "👍", false).await.unwrap();
+    }
+    assert_eq!(alice.head(public).await, Ok(4));
+    alice.react(public, root, "eyes", true).await.unwrap();
     assert_eq!(alice.revise(public, root, 1, Some("Edited")).await, Ok(2));
     assert_eq!(alice.revise(public, root, 1, None).await, Err(Error::Stale));
     assert_eq!(
@@ -128,9 +150,14 @@ async fn posts_replies_revisions_and_revocation() {
     assert!(history[0]["text"].is_null());
     assert_eq!(history[1]["text"], "Reply");
     let changes = alice.changes(public, 0).await.unwrap();
-    assert_eq!(changes.len(), 4);
+    assert_eq!(changes.len(), 7);
     assert!(changes[0]["text"].is_null());
-    assert_eq!(changes[3]["kind"], "deleted");
+    assert_eq!(changes[0]["reactions"], serde_json::json!({}));
+    assert_eq!(changes[6]["kind"], "deleted");
+    assert_eq!(
+        alice.react(public, root, "eyes", true).await,
+        Err(Error::Invisible)
+    );
     let mut tx = scope(&app, A, OTHER).await;
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM slook.message")
         .fetch_one(&mut *tx)
@@ -145,7 +172,7 @@ async fn posts_replies_revisions_and_revocation() {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-    assert_eq!(outbox, 4);
+    assert_eq!(outbox, 7);
     sqlx::query("UPDATE slook.workspace_membership SET state='revoked' WHERE principal_id=$1")
         .bind(ACTOR)
         .execute(&mut *tx)
@@ -157,6 +184,11 @@ async fn posts_replies_revisions_and_revocation() {
         Err(Error::Invisible)
     );
     assert_eq!(alice.changes(private, 0).await, Err(Error::Invisible));
+    assert_eq!(alice.head(public).await, Err(Error::Invisible));
+    assert_eq!(
+        alice.react(public, root, "eyes", true).await,
+        Err(Error::Invisible)
+    );
     assert_eq!(alice.members().await, Err(Error::Invisible));
     assert_eq!(alice.changes(direct, 0).await, Err(Error::Invisible));
     assert_eq!(alice.channels().await, Err(Error::Invisible));
