@@ -1,6 +1,6 @@
 # Modèle logique — première proposition
 
-Ce modèle spécifie les contraintes à préserver, pas le DDL final. UUIDv7 pour les identifiants internes générés, `timestamptz` pour les instants, compteurs entiers pour l’ordre local. Toutes les tables métier portent `org_id` (abrégé `O`). Chaque FK métier inclut `O`, même quand le diagramme le masque. Indexer les FK côté enfant. Aucun identifiant Slack ne sert de clé interne.
+Ce modèle spécifie les contraintes à préserver, pas le DDL final. Voir [la tranche PostgreSQL implémentée](postgres.md) pour les champs et contrôles déjà disponibles. UUIDv7 pour les identifiants internes générés, `timestamptz` pour les instants, compteurs entiers pour l’ordre local. Toutes les tables métier portent `org_id` (abrégé `O`). Chaque FK métier inclut `O`, même quand le diagramme le masque. Indexer les FK côté enfant. Aucun identifiant Slack ne sert de clé interne.
 
 ```mermaid
 erDiagram

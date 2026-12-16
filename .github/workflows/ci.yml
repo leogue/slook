@@ -2,8 +2,8 @@ name: CI
 on:
   push:
     branches: [main, develop]
+  # Include dependent PRs targeting a feature branch before integration.
   pull_request:
-    branches: [main, develop]
 
 permissions:
   contents: read
@@ -22,6 +22,8 @@ jobs:
           persist-credentials: false
       - run: docker compose --profile db config --quiet
       - run: docker compose run --build --rm -T backend
+      - name: PostgreSQL migrations and tenant isolation
+        run: sh backend/test-postgres.sh
       - name: Check pgvector
         run: |
           docker compose up -d --wait db

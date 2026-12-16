@@ -1,0 +1,38 @@
+# Persistance PostgreSQL — première tranche
+
+**Disponible** : deux migrations SQLx, un adaptateur de lecture du nom d’un espace et une suite d’intégration Docker. Pas de serveur, de création de compte utilisateur en production ni de mutation des adhésions depuis l’application. Les scénarios de test utilisent uniquement des identités synthétiques.
+
+## Vérification reproductible
+
+Depuis la racine, `sh backend/test-postgres.sh` construit le conteneur de test et démarre un PostgreSQL 17 temporaire sans port publié. [Compose](../compose.test.yaml) utilise un projet distinct, un répertoire de données en mémoire et [deux rôles de test](../infra/postgres/test-bootstrap.sql). Le script nettoie ce projet à la sortie. Il ne fait aucune migration sur le service `db` de développement. Les identifiants factices et l’absence de TLS ne sont valables que sur ce réseau jetable ; ne pas réutiliser cette configuration pour un déploiement.
+
+Les [tests SQLx](../backend/crates/slook-storage/tests/postgres.rs) sont marqués `ignored` dans la suite générale et exécutés explicitement dans le job GitHub `backend` :
+
+- installation depuis zéro puis deuxième passage sans modification ; installation de la version 1 avec un compte puis passage à la version 2 sans perte ;
+- vérification des rôles et de `ENABLE` + `FORCE ROW LEVEL SECURITY` ; refus par défaut sans contexte, y compris pour le propriétaire des tables métier ;
+- même compte, mêmes identifiants locaux, organisations différentes et **même connexion physique** : résultat propre au tenant et disparition du contexte après `COMMIT` et `ROLLBACK` ;
+- requête sans filtre applicatif, tentative avec un autre compte, espace non rejoint, suspension de l’organisation ou du principal, révocation d’adhésion et désactivation globale ;
+- refus des écritures ordinaires. Dans la seule base de mise à niveau, des privilèges et une politique permissive supplémentaires permettent de vérifier qu’une insertion valide passe, mais pas un insert inter-tenant ni un changement d’organisation par update. Une FK composite refuse un acteur présent uniquement dans une autre organisation.
+
+## Rôles et schémas
+
+| Rôle | Droits | Limite |
+|---|---|---|
+| Administrateur du cluster | Provisionnement initial des rôles et bases | Jamais utilisé par le lecteur ou le migrateur |
+| `slook_migrator` | Propriétaire de la base de test et des schémas, application des migrations, gestion des comptes | RLS forcée sur les lignes métier ; reste un rôle de confiance capable de changer les politiques |
+| `slook_app` | Lecture de son propre compte actif (`id`, `state`), de son principal et des relations accessibles | Aucun droit d’écriture métier, de DDL sur ces schémas ni d’héritage du rôle migrateur |
+
+Prérequis de déploiement à préparer séparément : ces deux rôles dédiés, non superutilisateurs, sans `BYPASSRLS`, `CREATEROLE` ni `CREATEDB`, aucun droit indu par un autre groupe ; le migrateur doit pouvoir créer les schémas et la table de suivi SQLx. Les rôles ne sont pas créés par les migrations. Ne pas utiliser de pool applicatif pour migrer. Seule la configuration locale jetable est testée à ce jour.
+
+1. [0001_identity.sql](../backend/migrations/0001_identity.sql) : `identity.account` est global. La politique de lecture métier exige le compte courant actif. Aucune passkey ni clé privée dans cette migration.
+2. [0002_tenancy.sql](../backend/migrations/0002_tenancy.sql) : `slook.organization`, `principal`, `workspace` et `workspace_membership`. Les références entre objets métier incluent `org_id`. La FK différée de l’espace par défaut impose sa création dans la transaction d’amorçage. Le propriétaire humain initial et son adhésion devront aussi être créés par le futur cas d’usage ; cette exigence n’est pas encore garantie par le DDL.
+
+Chaque table métier a une politique **restrictive** `tenant_boundary` pour `USING` et `WITH CHECK`. Un contexte local absent ou réinitialisé à une chaîne vide ne donne aucune ligne. Les politiques permissives de lecture se cumulent avec cette restriction, jamais à sa place. L’autorisation plus fine suit les relations compte → acteur → organisation → adhésion → espace. Ajouter une nouvelle table impose d’activer et de forcer la RLS dans sa propre migration, pas de modifier rétroactivement la migration 2.
+
+## Contrat de lecture et frontière de confiance
+
+[`workspace_name`](../backend/crates/slook-storage/src/lib.rs) reçoit un compte déjà authentifié et une cible typée. La transaction privée limite d’abord son contexte avec `set_config(..., true)` : `slook.org_id` est le périmètre **demandé**, pas une preuve d’appartenance. La première et seule lecture vérifie l’appartenance active dans le même instantané que la récupération du nom, à la fois par les jointures du lecteur et par les politiques SQL. Aucun contenu n’est retourné auparavant. Compte, tenant ou espace inaccessible donnent `None` comme une cible absente ; une erreur SQL n’est pas transformée en autorisation.
+
+Le futur adaptateur WebAuthn devra dériver `AccountId` de la session, jamais d’un champ fourni par le client. Les variables de session PostgreSQL ne sont pas des secrets ni des identités infalsifiables : un code capable d’exécuter du SQL arbitraire sous le rôle applicatif peut les changer. Pas de SQL utilisateur, pas de `SET` de session persistant, pas de réutilisation de la décision pour une écriture. Une révocation est visible à la prochaine lecture après commit, pas rétroactivement sur une réponse déjà partie.
+
+**Restent à implémenter** : authentification, rôles machine et délégations, cas d’usage d’écriture atomiques, incrément de `access_epoch`, contrôle de l’état du responsable des agents, conversations et tests de concurrence. Ne pas élargir les politiques du lecteur humain pour faire fonctionner un worker.

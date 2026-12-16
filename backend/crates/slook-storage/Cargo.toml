@@ -1,0 +1,18 @@
+[package]
+name = "slook-storage"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+slook-domain = { path = "../slook-domain" }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid"] }
+uuid = { version = "1", default-features = false }
+
+[dev-dependencies]
+sqlx = { version = "0.9.1", default-features = false, features = ["migrate"] }
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[lints]
+workspace = true
