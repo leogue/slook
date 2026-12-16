@@ -32,4 +32,8 @@ Le premier livrable est plus petit : un **inspecteur local d’export Slack**, e
 
 ## Contribuer
 
-Lire [CONTRIBUTING.md](CONTRIBUTING.md) et [AGENTS.md](AGENTS.md) avant une modification. La licence reste à choisir avant publication. Utiliser uniquement des exemples synthétiques dans le dépôt. Garder les exports réels hors du projet : `.gitignore` n’est pas un contrôle d’accès.
+Lire [CONTRIBUTING.md](CONTRIBUTING.md) et [AGENTS.md](AGENTS.md) avant une modification. Utiliser uniquement des exemples synthétiques dans le dépôt. Garder les exports réels hors du projet : `.gitignore` n’est pas un contrôle d’accès.
+
+## Licence
+
+Slook est distribué sous la [GNU Affero General Public License, version 3 uniquement](LICENSE) (`AGPL-3.0-only`).

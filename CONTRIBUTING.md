@@ -1,6 +1,6 @@
 # Contribuer à Slook
 
-Lire le [guide du backend](backend/README.md) et les [règles du projet](AGENTS.md). Le dépôt est en préparation : licence à confirmer avant ouverture aux contributions externes.
+Lire le [guide du backend](backend/README.md) et les [règles du projet](AGENTS.md). Les contributions sont soumises à la [même licence que Slook](LICENSE) (`AGPL-3.0-only`). Vérifier que les dépendances et contenus ajoutés sont compatibles avec cette licence.
 
 ## Branches et versions
 
@@ -22,4 +22,4 @@ Utiliser [Conventional Commits](https://www.conventionalcommits.org/) : `feat(im
 
 ## Configuration GitHub à appliquer avant ouverture
 
-Choisir une licence et ajouter `LICENSE`. Activer le signalement privé des vulnérabilités, la détection des secrets et les protections de push. Pour `main` et `develop`, imposer les PR, le contrôle `backend`, la résolution des conversations et interdire suppression et push forcé. Exiger une approbation indépendante dès qu’un second mainteneur est disponible. Ne pas exiger d’historique linéaire si les fusions de livraison conservent leurs deux parents. Ces règles ne sont pas imposées par un simple clone Git.
+Activer le signalement privé des vulnérabilités, la détection des secrets et les protections de push. Pour `main` et `develop`, imposer les PR, le contrôle `backend`, la résolution des conversations et interdire suppression et push forcé. Exiger une approbation indépendante dès qu’un second mainteneur est disponible. Ne pas exiger d’historique linéaire si les fusions de livraison conservent leurs deux parents. Ces règles ne sont pas imposées par un simple clone Git.
