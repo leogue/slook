@@ -202,7 +202,30 @@ async fn posts_replies_revisions_and_revocation() {
     }
     assert_eq!(alice.head(public).await, Ok(4));
     alice.react(public, root, "eyes", true).await.unwrap();
+    use slook_domain::mission::EvidenceAction::{Cancel, Inspect, Run};
+    assert!(bob.enable_evidence(public).await.is_err());
+    assert!(alice.enable_evidence(direct).await.is_err());
+    let agent = alice.enable_evidence(public).await.unwrap();
+    assert!(alice.queue_evidence(private, agent, "First").await.is_err());
+    assert!(other.queue_evidence(public, agent, "First").await.is_err());
+    let mission = bob.queue_evidence(public, agent, "First").await.unwrap();
+    assert!(alice.evidence(public, mission, Inspect).await.is_err());
+    let answer = bob.evidence(public, mission, Run).await.unwrap();
+    assert_eq!(answer["sources"][0]["message_id"], root.to_string());
+    assert_eq!(answer, bob.evidence(public, mission, Run).await.unwrap());
+    let cancelled = bob.queue_evidence(public, agent, "First").await.unwrap();
+    bob.evidence(public, cancelled, Cancel).await.unwrap();
+    assert_eq!(
+        bob.evidence(public, cancelled, Run).await.unwrap()["state"],
+        "cancelled"
+    );
     assert_eq!(alice.revise(public, root, 1, Some("Edited")).await, Ok(2));
+    assert_eq!(
+        bob.evidence(public, mission, Inspect).await.unwrap(),
+        serde_json::json!({"state":"needs_review"})
+    );
+    alice.channel_member(public, agent, false).await.unwrap();
+    assert!(bob.evidence(public, mission, Inspect).await.is_err());
     assert!(
         bob.search("First", None, None, None, semantic)
             .await

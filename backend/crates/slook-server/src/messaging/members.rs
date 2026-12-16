@@ -72,7 +72,12 @@ pub(super) fn routes() -> Router<App> {
             put(add).delete(remove),
         )
 }
-async fn recent<'a>(app: &'a App, headers: &HeaderMap, org: Uuid, id: Uuid) -> Api<Workspace<'a>> {
+pub(super) async fn recent<'a>(
+    app: &'a App,
+    headers: &HeaderMap,
+    org: Uuid,
+    id: Uuid,
+) -> Api<Workspace<'a>> {
     let actor = app
         .identity
         .require_recent(&session(headers)?)

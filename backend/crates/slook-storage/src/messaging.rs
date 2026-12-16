@@ -1,5 +1,6 @@
 //! Workspace-scoped conversations. Only the authenticated account crosses the API boundary.
 mod members;
+mod missions;
 use super::begin_scope;
 use serde_json::Value;
 use sha2::{Digest, Sha256};

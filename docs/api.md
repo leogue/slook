@@ -94,6 +94,16 @@ Préfixe `/v1/organizations/{org}/workspaces/{workspace}`. Les commandes de gest
 
 Pour les directs, reprendre `/channels/{channel}/messages` avec l’ID retourné. `GET /channels` inclut les directs accessibles et `direct_members` contient les ID locaux des participants d’origine. Un membre révoqué puis réintégré ne récupère pas ses anciens directs.
 
+## Missions locales de recherche de sources
+
+Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}` :
+
+1. `POST /evidence-agent` crée un principal machine local et renvoie `agent_id`. Réservé au créateur du canal, administrateur ou propriétaire, avec authentification récente. Directs exclus. Le retirer via `DELETE /members/{agent_id}` sous ce même préfixe de canal.
+2. `POST /missions` avec `{"agent_id":"…","objective":"migration région"}` crée une mission privée et renvoie `id`. Le délégant doit participer au canal. Maximum 16 missions en attente par délégant et organisation, 256 octets pour la question.
+3. `POST /missions/{id}` exécute la recherche locale une fois. `GET` consulte, `DELETE` annule une mission en attente. Seul le délégant peut utiliser ces trois méthodes. L’état `completed` contient `sources` (jusqu’à cinq messages, leur ID et leur version). Une liste vide signifie absence de preuve. Aucune synthèse générative ni publication.
+
+Après dix minutes ou changement de génération des accès, la restitution est refusée (`expired` ou `404`). Une révision manquante ou obsolète masque toutes les sources (`needs_review`). Le serveur ne stocke pas de copie des textes cités. Les lexèmes de la question restent sensibles et sont conservés jusqu’à transition ou nettoyage à la prochaine création par le même délégant. Voir [agents](agents.md).
+
 ## Exploitation et limites
 
 - Mode `serve` : `SLOOK_APP_URL`, `SLOOK_IDENTITY_URL`, `SLOOK_ORIGIN` (HTTPS canonique sans slash final), `SLOOK_BIND` (par défaut `127.0.0.1:8080`). Le port HTTP interne ne doit pas être publié directement. Mode `migrate` et `init` : uniquement `SLOOK_MIGRATOR_URL` et, pour `init`, `SLOOK_ORG_NAME`. Les trois rôles sont séparés ; les mots de passe factices de Compose ne sont pas ceux des utilisateurs.
