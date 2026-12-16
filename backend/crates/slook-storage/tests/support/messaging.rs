@@ -1,0 +1,150 @@
+use super::{A, ACTOR, B, HUMAN, OTHER, WORKSPACE, key, migrations, pool, scope, seed};
+use slook_domain::ids::WorkspaceKey;
+use slook_storage::messaging::{Error, Workspace};
+use uuid::Uuid;
+
+fn workspace(org: Uuid) -> WorkspaceKey {
+    WorkspaceKey {
+        org: org.try_into().unwrap(),
+        id: WORKSPACE.try_into().unwrap(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "sh backend/test-postgres.sh"]
+async fn posts_replies_revisions_and_revocation() {
+    let db = "slook_chat_test";
+    let owner = pool(db, true).await;
+    migrations().await.run(&owner).await.unwrap();
+    seed(&owner).await;
+    let app = pool(db, false).await;
+    let app2 = pool(db, false).await;
+    let mut tx = scope(&owner, A, HUMAN).await;
+    sqlx::query("INSERT INTO slook.principal(org_id,id,kind,state,account_id,org_role) VALUES ($1,$2,'human','active',$3,'admin')")
+        .bind(A).bind(key(10)).bind(OTHER).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO slook.workspace_membership VALUES ($1,$2,$3,'active')")
+        .bind(A)
+        .bind(WORKSPACE)
+        .bind(key(10))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let alice = Workspace::new(&app, HUMAN.try_into().unwrap(), workspace(A));
+    let repeat = Workspace::new(&app2, HUMAN.try_into().unwrap(), workspace(A));
+    let bob = Workspace::new(&app2, OTHER.try_into().unwrap(), workspace(A));
+    let other = Workspace::new(&app, HUMAN.try_into().unwrap(), workspace(B));
+    let public = alice.create("Public", false).await.unwrap();
+    let private = alice.create("Private", true).await.unwrap();
+    assert_eq!(bob.channels().await.unwrap().len(), 1);
+    assert!(other.channels().await.unwrap().is_empty());
+    assert_eq!(bob.join(private).await, Err(Error::Invisible));
+    assert_eq!(
+        bob.post(public, key(11), None, "unauthorized".into()).await,
+        Err(Error::Invisible)
+    );
+    alice
+        .post(private, key(12), None, "restricted".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        bob.messages(private, 0, None, Some("restricted")).await,
+        Err(Error::Invisible)
+    );
+    assert_eq!(other.changes(private, 0).await, Err(Error::Invisible));
+    assert_eq!(
+        other
+            .post(public, key(11), None, "cross tenant".into())
+            .await,
+        Err(Error::Invisible)
+    );
+    let (a, b) = tokio::join!(
+        alice.post(public, key(13), None, "First".into()),
+        repeat.post(public, key(13), None, "First".into())
+    );
+    let root = a.unwrap();
+    assert_eq!(b.unwrap(), root);
+    assert_eq!(
+        alice.post(public, key(13), None, "Changed".into()).await,
+        Err(Error::Conflict)
+    );
+    let history = bob.messages(public, 0, None, None).await.unwrap();
+    assert_eq!(history.len(), 1);
+    let thread: Uuid = serde_json::from_value(history[0]["thread_id"].clone()).unwrap();
+    assert_eq!(
+        alice
+            .post(private, key(14), Some(thread), "wrong thread".into())
+            .await,
+        Err(Error::Invisible)
+    );
+    bob.join(public).await.unwrap();
+    bob.post(public, key(14), Some(thread), "Reply".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        bob.revise(public, root, 1, None).await,
+        Err(Error::Invisible)
+    );
+    assert_eq!(alice.revise(public, root, 1, Some("Edited")).await, Ok(2));
+    assert_eq!(alice.revise(public, root, 1, None).await, Err(Error::Stale));
+    assert_eq!(
+        bob.messages(public, 0, None, Some("edited"))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(alice.revise(public, root, 2, None).await, Ok(3));
+    assert!(
+        bob.messages(public, 0, None, Some("edited"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let history = alice.messages(public, 0, Some(thread), None).await.unwrap();
+    assert!(history[0]["text"].is_null());
+    assert_eq!(history[1]["text"], "Reply");
+    let changes = alice.changes(public, 0).await.unwrap();
+    assert_eq!(changes.len(), 4);
+    assert!(changes[0]["text"].is_null());
+    assert_eq!(changes[3]["kind"], "deleted");
+    let mut tx = scope(&app, A, OTHER).await;
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM slook.message")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
+    tx.commit().await.unwrap();
+    let mut tx = scope(&owner, A, HUMAN).await;
+    let outbox: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM slook.outbox WHERE conversation_id=$1")
+            .bind(public)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(outbox, 4);
+    sqlx::query("UPDATE slook.workspace_membership SET state='revoked' WHERE principal_id=$1")
+        .bind(ACTOR)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        alice.messages(public, 0, None, None).await,
+        Err(Error::Invisible)
+    );
+    assert_eq!(alice.changes(private, 0).await, Err(Error::Invisible));
+    assert_eq!(alice.channels().await, Err(Error::Invisible));
+    assert_eq!(alice.create("denied", false).await, Err(Error::Invisible));
+    let mut tx = scope(&owner, A, HUMAN).await;
+    sqlx::query("UPDATE slook.workspace_membership SET state='active' WHERE principal_id=$1")
+        .bind(ACTOR)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        alice.messages(private, 0, None, None).await,
+        Err(Error::Invisible)
+    );
+}

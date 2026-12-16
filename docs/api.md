@@ -28,6 +28,22 @@ Pas de frontend fourni. Les clients doivent être servis sur la même origine HT
 
 Le client convertit `publicKey` avec `PublicKeyCredential.parseCreationOptionsFromJSON()` ou `parseRequestOptionsFromJSON()`, puis appelle `navigator.credentials.create` ou `get` depuis une interaction utilisateur. Un challenge remplacé, expiré ou consommé est inutilisable. Pour une nouvelle tentative, recommencer à `start`.
 
+## Messagerie texte
+
+Préfixe : `/v1/organizations/{org}/workspaces/{workspace}/channels`. Les identifiants sont des UUID. L’API utilise la session, jamais un champ `author_id` fourni par le client. Les listes renvoient des tableaux JSON.
+
+| Méthode et suffixe | Contrat |
+|---|---|
+| `GET` / `POST` sur le préfixe | Canaux visibles / création avec `{ "title": "Produit", "private": true }` ; le créateur devient participant. |
+| `POST /{channel}/join` | Rejoindre un canal public de son espace. Pas d’auto-adhésion privée. |
+| `POST /{channel}/messages` | `{ "text": "Bonjour", "thread_id": null }` ; `Idempotency-Key` UUID obligatoire. Omettre le fil ou fournir son ID pour répondre. Même clé et contenu : même ID ; contenu différent : 409. Maximum 16 Kio UTF-8. |
+| `GET /{channel}/messages` | Filtre facultatif `thread_id`, recherche lexicale `q`, pagination `after` exclusive sur `seq`, ordre croissant, maximum 100 messages. |
+| `PATCH /{channel}/messages/{message}` | `{ "text": "Correction" }`, auteur uniquement. `If-Match: "1"` pour modifier la version 1. Version périmée : 412, absente : 428. |
+| `DELETE /{channel}/messages/{message}` | Même précondition. Remplace le corps par `null` sans supprimer le fil ni ses réponses. |
+| `GET /{channel}/changes?after=0` | 100 changements au maximum. Reprendre après le dernier `seq` du flux, distinct du curseur d’historique. `version` est la version de l’événement ; `current_version` et `text` reflètent l’état courant. |
+
+Chaque écriture de message ajoute un changement et une référence dans l’outbox dans la même transaction. Aucun worker de livraison ni historique des anciens textes à ce stade. La recherche est lexicale (`simple`), sans embeddings. Les canaux privés ne sont visibles que des participants, y compris pour un administrateur. Voir [migration 4](../backend/migrations/0004_messaging.sql).
+
 ## Exploitation et limites
 
 - Mode `serve` : `SLOOK_APP_URL`, `SLOOK_IDENTITY_URL`, `SLOOK_ORIGIN` (HTTPS canonique sans slash final), `SLOOK_BIND` (par défaut `127.0.0.1:8080`). Le port HTTP interne ne doit pas être publié directement. Mode `migrate` et `init` : uniquement `SLOOK_MIGRATOR_URL` et, pour `init`, `SLOOK_ORG_NAME`. Les trois rôles sont séparés ; les mots de passe factices de Compose ne sont pas ceux des utilisateurs.

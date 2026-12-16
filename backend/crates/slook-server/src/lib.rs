@@ -1,5 +1,6 @@
 //! Same-origin HTTP adapter. TLS must terminate at the trusted ingress.
 mod flows;
+mod messaging;
 use axum::{
     Json, Router,
     body::Body,
@@ -54,6 +55,10 @@ pub fn router(origin: &str, identity: PgPool, data: PgPool) -> Result<Router, sl
         .route(
             "/v1/organizations/{org}/workspaces/{workspace}",
             get(workspace),
+        )
+        .nest(
+            "/v1/organizations/{org}/workspaces/{workspace}",
+            messaging::routes(),
         )
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
