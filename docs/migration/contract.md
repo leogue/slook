@@ -4,7 +4,7 @@ Distinguer ce que Slack [permet d’exporter](https://slack.com/intl/fr-fr/help/
 
 ## Premier jalon : inspection locale sans écriture métier
 
-Disponible : `slook-import inspect --source <dossier> [--format json]` ([compilation](../../backend/README.md)). Répertoire décompressé uniquement, lecture seule, sans base ni réseau. Sortie JSON déterministe sur stdout, diagnostics expurgés sur stderr. Exemple synthétique abrégé :
+Disponible : `slook-import inspect --source <dossier-ou-zip> [--format json]` ([compilation](../../backend/README.md)). Lecture seule, sans base ni réseau. Le ZIP est lu en mémoire sans extraction sur disque (32 Mio compressés au maximum, entrées stockées ou Deflate, non chiffrées, noms UTF-8, métadonnées Slack à la racine). Les entrées ambiguës ou se chevauchant, les liens et chemins non sûrs sont refusés. Les limites de 20 000 entrées, 16 Mio par fichier et 512 Mio décompressés sont également appliquées aux tailles déclarées des entrées ignorées. Seuls les fichiers analysés sont décompressés. Sortie JSON déterministe sur stdout, diagnostics expurgés sur stderr. Exemple synthétique abrégé :
 
 ```json
 {

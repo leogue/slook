@@ -9,7 +9,7 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "Usage: slook-import inspect --source <directory> [--format json]\n       slook-import --help | --version";
+const USAGE: &str = "Usage: slook-import inspect --source <directory-or-zip> [--format json]\n       slook-import --help | --version";
 
 fn source_path(mut args: impl Iterator<Item = OsString>) -> Option<PathBuf> {
     let mut path = None;

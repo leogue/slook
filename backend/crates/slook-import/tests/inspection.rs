@@ -40,6 +40,52 @@ fn inspect(dir: &Path, exit: i32) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+fn archive(path: &Path, entries: &[(&str, Vec<u8>)]) {
+    use std::io::Write;
+    let mut writer = zip::ZipWriter::new(fs::File::create(path).unwrap());
+    for (name, bytes) in entries {
+        writer
+            .start_file(
+                *name,
+                zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Deflated),
+            )
+            .unwrap();
+        writer.write_all(bytes).unwrap();
+    }
+    writer.finish().unwrap();
+}
+#[test]
+fn zip_has_identical_report_without_extraction() {
+    let dir = fixture();
+    let daily = "sensitive/2026-01-01.json";
+    save(
+        dir.path(),
+        daily,
+        json!([{"user":"U-sensitive","type":"message","ts":"1234567890.123456","text":"sensitive"}]),
+    );
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("sensitive.zip");
+    archive(
+        &path,
+        &[daily, "channels.json", "users.json"]
+            .map(|name| (name, fs::read(dir.path().join(name)).unwrap())),
+    );
+    assert_eq!(inspect(&path, 0), inspect(dir.path(), 0));
+    assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+}
+#[test]
+fn zip_rejects_traversal_and_ambiguous_names() {
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("sensitive.zip");
+    archive(&path, &[("../sensitive", vec![])]);
+    assert_eq!(inspect(&path, 2)["blockers"][0]["code"], "UNSAFE_ENTRY");
+    archive(&path, &[("sensitive/a", vec![]), ("Sensitive/b", vec![])]);
+    assert_eq!(inspect(&path, 2)["blockers"][0]["code"], "AMBIGUOUS_NAME");
+    fs::write(&path, b"not an archive").unwrap();
+    assert_eq!(inspect(&path, 2)["blockers"][0]["code"], "INVALID_ZIP");
+}
+
 #[test]
 fn synthetic_public_export_matches_reference_counts() {
     let tmp = fixture();
