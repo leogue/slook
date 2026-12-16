@@ -17,7 +17,7 @@ Point de départ : [README du projet](../README.md). Les documents décrivent un
 
 ## État des choix
 
-- **Exigences du projet** : backend Rust uniquement à ce stade, accès humain exclusivement par passkey, préparation post-quantique, portabilité Slack, agents prévus dans les identités dès le départ.
+- **Exigences du projet** : backend Rust uniquement à ce stade, isolation multi-tenant par organisation avec [RLS PostgreSQL obligatoire](security.md) sur les tables métier, accès humain exclusivement par passkey, préparation post-quantique, portabilité Slack, agents prévus dans les identités dès le départ.
 - **Propositions** : monolithe modulaire, PostgreSQL, recherche hybride avec pgvector, délégation restreinte et pilote avec serveur de confiance. Voir les [ADR](decisions.md) avant implémentation.
 - **À mesurer** : qualité de recherche, performances, coûts, récupération de compte et valeur d’une mémoire validée. Un petit export ne constitue ni un benchmark ni une preuve de couverture.
 
