@@ -57,6 +57,10 @@ pub fn router(origin: &str, identity: PgPool, data: PgPool) -> Result<Router, sl
         .route("/v1/auth/logout", post(logout))
         .route("/v1/auth/logout-all", post(logout_all))
         .route("/v1/me", get(me))
+        .route(
+            "/v1/organizations/{org}/workspaces",
+            messaging::workspaces(),
+        )
         .route("/v1/me/passkeys", get(keys))
         .route("/v1/me/passkeys/{id}", delete(revoke))
         .route(

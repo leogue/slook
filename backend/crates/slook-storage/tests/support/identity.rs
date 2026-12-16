@@ -179,8 +179,46 @@ async fn registration_login_rotation_and_revocation() {
     assert!(admin.approve(principal, account.into()).await.is_err());
     admin.approve(principal, guest_id.into()).await.unwrap();
     assert_eq!(member.members().await.unwrap().len(), 2);
+    assert!(member.create_workspace("Denied").await.is_err());
+    let destination = admin.create_workspace("Research").await.unwrap();
+    let second = slook_domain::ids::WorkspaceKey {
+        org: key.org,
+        id: destination.try_into().unwrap(),
+    };
+    let owner_view = slook_storage::messaging::Workspace::new(&app, account, second);
+    let guest_view = slook_storage::messaging::Workspace::new(&app, guest_id, second);
+    let private = owner_view.create("Private", true).await.unwrap();
+    owner_view.create("Public", false).await.unwrap();
+    assert_eq!(
+        slook_storage::workspaces(&app, guest_id, key.org)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(guest_view.channels().await.is_err());
+    admin.share_workspace(destination, principal).await.unwrap();
+    assert_eq!(
+        slook_storage::workspaces(&app, guest_id, key.org)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(guest_view.channels().await.unwrap().len(), 1);
+    owner_view
+        .channel_member(private, principal, true)
+        .await
+        .unwrap();
+    assert_eq!(guest_view.channels().await.unwrap().len(), 2);
+    owner_view.revoke(principal).await.unwrap();
+    assert!(guest_view.channels().await.is_err());
+    admin.share_workspace(destination, principal).await.unwrap();
+    assert_eq!(guest_view.channels().await.unwrap().len(), 1);
     assert!(member.revoke(principal).await.is_err());
     admin.revoke(principal).await.unwrap();
+    assert_eq!(guest_view.channels().await.unwrap().len(), 1);
+    assert!(admin.share_workspace(destination, principal).await.is_err());
     assert!(member.members().await.is_err());
     assert_eq!(store.authenticate(&guest_token).await, Ok(guest_id));
     let rotated = login(&store, &mut device_a, Some(&session)).await.unwrap();
