@@ -4,7 +4,7 @@ Plateforme de collaboration pour les équipes qui souhaitent quitter Slack sans 
 
 **État : initialisation du backend.** Le monorepo contient un [workspace Rust](backend/README.md), un [emplacement pour le futur frontend](frontend/README.md), l’infrastructure de développement et les spécifications.
 
-- `slook-import inspect` analyse un export Slack public décompressé en lecture seule et produit un rapport JSON agrégé.
+- `slook-import inspect` analyse un export Slack public (ZIP ou dossier) en lecture seule et produit un rapport JSON agrégé.
 - `slook-domain` définit les règles d’accès des utilisateurs et de préparation des messages.
 - `slook-storage` vérifie l’accès aux espaces dans PostgreSQL.
 - `slook-auth` vérifie en mémoire l’enregistrement et l’authentification par [passkey](docs/passkeys.md), sans délivrer de session.

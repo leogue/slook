@@ -1,6 +1,6 @@
 # Backend Rust
 
-Workspace Cargo autonome. `slook-domain` contient les règles métier et `slook-storage` est l’adaptateur PostgreSQL. La commande `slook-import inspect` analyse les canaux publics d’un dossier Slack décompressé sous macOS ou Linux, sans connexion SQL. `slook-server` expose l’[API HTTP et WebSocket](../docs/api.md) avec authentification par passkey.
+Workspace Cargo autonome. `slook-domain` contient les règles métier et `slook-storage` est l’adaptateur PostgreSQL. La commande `slook-import inspect` analyse les canaux publics d’un dossier ou ZIP Slack sous macOS ou Linux, sans connexion SQL. `slook-server` expose l’[API HTTP et WebSocket](../docs/api.md) avec authentification par passkey.
 
 ## Tester les passkeys (depuis la racine)
 
@@ -19,7 +19,7 @@ cargo build --manifest-path backend/Cargo.toml --locked -p slook-import
 backend/target/debug/slook-import inspect --source "/chemin/vers/export" --format json
 ```
 
-Choisir directement le dossier contenant `users.json` (ou `org_users.json`) et `channels.json`, pas le ZIP. Ne pas modifier le dossier pendant la lecture. Le [contrat d’inspection](../docs/migration/contract.md) détaille les limites et les codes de sortie. Le rapport ne contient que des compteurs et des statuts, mais ces agrégats peuvent eux-mêmes être confidentiels.
+Choisir le dossier ou le ZIP contenant directement à sa racine `users.json` (ou `org_users.json`) et `channels.json`. Ne pas modifier le dossier pendant la lecture. Le [contrat d’inspection](../docs/migration/contract.md) détaille les limites et les codes de sortie. Le rapport ne contient que des compteurs et des statuts, mais ces agrégats peuvent eux-mêmes être confidentiels.
 
 ## Docker Compose (depuis la racine du dépôt)
 

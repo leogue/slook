@@ -1,4 +1,5 @@
-//! Bounded, read-only traversal for a Slack directory on Unix.
+//! Bounded, read-only traversal for a Slack directory or ZIP on Unix.
+mod archive;
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags};
 use std::{
     collections::HashSet,
@@ -26,6 +27,7 @@ const OPEN: OFlags = OFlags::RDONLY
 
 pub struct Source {
     root: File,
+    archive: Option<archive::Archive>,
     pub started: Instant,
     entries: usize,
     remaining: u64,
@@ -41,15 +43,24 @@ pub fn check_time(started: Instant) -> Result<()> {
 impl Source {
     pub fn open(path: &Path) -> Result<Self> {
         let meta = path.symlink_metadata().map_err(|_| Io)?;
-        if !meta.is_dir() {
-            return Err(Invalid("EXPECTED_DIRECTORY"));
-        }
-        let root = fs::open(path, OPEN | OFlags::DIRECTORY, Mode::empty())
-            .map_err(|_| Io)?
-            .into();
+        let started = Instant::now();
+        let flags = if meta.is_dir() {
+            OPEN | OFlags::DIRECTORY
+        } else if meta.is_file() {
+            OPEN
+        } else {
+            return Err(Invalid("UNSAFE_ENTRY"));
+        };
+        let root = File::from(fs::open(path, flags, Mode::empty()).map_err(|_| Io)?);
+        let archive = if meta.is_file() {
+            Some(archive::Archive::open(&root, started)?)
+        } else {
+            None
+        };
         Ok(Self {
             root,
-            started: Instant::now(),
+            archive,
+            started,
             entries: 0,
             remaining: MAX_TOTAL,
         })
@@ -66,6 +77,9 @@ impl Source {
     }
 
     pub fn list(&mut self, channel: Option<&str>) -> Result<(Vec<String>, Vec<String>)> {
+        if let Some(archive) = &self.archive {
+            return archive.list(channel);
+        }
         let dir = self.directory(channel)?;
         let mut names = Vec::new();
         for entry in Dir::read_from(&dir).map_err(|_| Io)? {
@@ -106,6 +120,9 @@ impl Source {
 
     pub fn read(&mut self, channel: Option<&str>, name: &str) -> Result<Vec<u8>> {
         check_time(self.started)?;
+        if let Some(archive) = &mut self.archive {
+            return archive.read(channel, name, &mut self.remaining);
+        }
         let dir = self.directory(channel)?;
         let file = File::from(fs::openat(&dir, name, OPEN, Mode::empty()).map_err(|_| Io)?);
         let meta = file.metadata().map_err(|_| Io)?;
