@@ -1,6 +1,6 @@
 # Backend Rust
 
-Workspace Cargo autonome. `slook-domain` contient les règles métier et `slook-storage` est l’adaptateur PostgreSQL. La commande `slook-import inspect` analyse les canaux publics d’un dossier Slack décompressé sous macOS ou Linux, sans connexion SQL. Pas encore d’API HTTP.
+Workspace Cargo autonome. `slook-domain` contient les règles métier et `slook-storage` est l’adaptateur PostgreSQL. La commande `slook-import inspect` analyse les canaux publics d’un dossier Slack décompressé sous macOS ou Linux, sans connexion SQL. `slook-server` expose l’[API HTTP et WebSocket](../docs/api.md) avec authentification par passkey.
 
 ## Tester les passkeys (depuis la racine)
 
@@ -30,13 +30,19 @@ docker compose run --rm backend cargo run --locked -p slook-import -- --version
 
 La première commande lance formatage en mode vérification, Clippy et tests, puis quitte. Seul `backend/` est monté, en lecture seule. La compilation et le registre Cargo utilisent des volumes Docker. Ne pas placer d’export ou de secret dans ce dossier. Reconstruire avec `--build` après modification de `Dockerfile.dev`.
 
+## Test navigateur facultatif
+
+Depuis la racine du dépôt, avec Docker Compose, Google Chrome et le module Python `playwright` installés, libérer `127.0.0.1:8443` puis lancer `python3 backend/tests/browser.py`. Le test démarre un projet Compose aléatoire, emploie une passkey CTAP2 virtuelle et ne modifie pas les certificats de confiance du système. Seul le contexte navigateur de test accepte le certificat local. Les données synthétiques et les volumes de ce projet sont supprimés à la sortie normale ou en cas d’échec du scénario.
+
+Le parcours couvre notamment la non-réutilisation du défi, les messages, réactions, changements, recherche, curseurs de lecture et fermeture du WebSocket après déconnexion. Il ne valide pas les authentificateurs matériels.
+
 ## Tests PostgreSQL isolés
 
 ```sh
 sh backend/test-postgres.sh
 ```
 
-Cette suite est distincte de `cargo test --workspace`. Elle lance deux bases PostgreSQL 17 jetables dans un projet Compose dédié, applique les migrations SQLx et vérifie la RLS avec des connexions distinctes. Pas de `DATABASE_URL` à fournir ni de volume de développement monté. Les identifiants de test ne servent qu’à ce scénario. Voir [persistance et RLS](../docs/postgres.md).
+Cette suite est distincte de `cargo test --workspace`. Elle lance quatre bases PostgreSQL 17 jetables dans un projet Compose dédié, applique les migrations SQLx et vérifie la RLS avec des connexions distinctes. Pas de `DATABASE_URL` à fournir ni de volume de développement monté. Les identifiants de test ne servent qu’à ce scénario. Voir [persistance et RLS](../docs/postgres.md).
 
 ## Base de développement facultative
 

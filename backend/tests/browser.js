@@ -1,0 +1,71 @@
+async ([org, workspace, code]) => {
+    const check = (condition, label) => { if (!condition) throw Error(label); };
+    async function request(method, url, body, expected = 200, headers = {}) {
+        const response = await fetch(url, {
+            method, headers: { 'Content-Type': 'application/json', ...headers },
+            body: JSON.stringify(body),
+        });
+        check(response.status === expected, `${method} ${url}: ${response.status}`);
+        if (response.ok && expected !== 204) return response.json();
+    }
+    const auth = (path, body, status) => request('POST', '/v1/auth/' + path, body, status);
+    const registration = await auth('register/start', { enrollment: code });
+    const key = await navigator.credentials.create({
+        publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(registration.publicKey),
+    });
+    await auth('register/finish', key.toJSON(), 201);
+    await request('GET', '/v1/me', undefined, 401);
+    const login = await auth('login/start', {});
+    const credential = await navigator.credentials.get({
+        publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(login.publicKey),
+    });
+    await auth('login/finish', credential.toJSON(), 204);
+    await auth('login/finish', credential.toJSON(), 401);
+    await request('GET', '/v1/me');
+    const base = `/v1/organizations/${org}/workspaces/${workspace}`;
+    await request('GET', base);
+    const channel = await request('POST', base + '/channels', { title: 'Test', private: true }, 201);
+    const path = `${base}/channels/${channel.id}`;
+    const messages = path + '/messages';
+    const socket = new WebSocket('wss://' + location.host + path + '/live');
+    const hints = [];
+    socket.onmessage = ({ data }) => {
+        const hint = JSON.parse(data);
+        if (Object.keys(hint).length === 1) hints.push(hint.seq);
+    };
+    async function waitFor(test, label, attempts = 100) {
+        for (let i = 0; i < attempts; i++) {
+            if (test()) return;
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        throw Error(label);
+    }
+    const waitSeq = n => waitFor(() => hints.includes(n), 'missing cursor ' + n);
+    await waitSeq(0);
+    const send = (id, text, thread_id) => request('POST', messages, { text, thread_id }, 201,
+        { 'Idempotency-Key': id });
+    const id = crypto.randomUUID();
+    const root = await send(id, 'Hello');
+    check((await send(id, 'Hello')).id === root.id, 'duplicate post');
+    await waitSeq(1);
+    const item = messages + '/' + root.id;
+    await request('PUT', item + '/reactions/eyes', undefined, 204);
+    await waitSeq(2);
+    const [first] = await request('GET', messages);
+    check(first.text === 'Hello' && first.reactions.eyes === 1, 'history');
+    await send(crypto.randomUUID(), 'Answer', first.thread_id);
+    await request('PATCH', item, { text: 'Edited' }, 200, { 'If-Match': '"1"' });
+    await request('DELETE', item, undefined, 200, { 'If-Match': '"2"' });
+    await waitSeq(5);
+    const results = await request('POST', base + '/search', { q: 'answer' });
+    check(results.length === 1 && results[0].text === 'Answer', 'search');
+    const changes = await request('GET', path + '/changes');
+    check(changes.length === 5 && changes[0].text === null, 'changes');
+    const state = await request('PATCH', path + '/read-state', { read_seq: 5 });
+    check(state.read_seq === 5, 'read cursor');
+    const keys = await request('GET', '/v1/me/passkeys');
+    await request('DELETE', '/v1/me/passkeys/' + keys.ids[0], undefined, 409);
+    await auth('logout', {}, 204);
+    await request('GET', '/v1/me', undefined, 401);
+    await waitFor(() => socket.readyState === WebSocket.CLOSED, 'socket after logout', 400);
+}
