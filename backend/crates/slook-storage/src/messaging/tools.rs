@@ -111,10 +111,9 @@ impl Workspace<'_> {
     pub async fn message(&self, c: Uuid, m: Uuid) -> Result<Value> {
         let mut tx = self.transaction().await?;
         let row=sqlx::query_scalar("SELECT jsonb_build_object('id',m.id,'channel_id',m.conversation_id,'thread_id',m.thread_id,'author_id',m.author_id,
-            'text',m.body,'version',m.version,'seq',m.seq,'created_at',m.created_at,'reactions',slook.reactions(m.org_id,m.conversation_id,m.id),
-            'attachment',slook.document(m.org_id,m.conversation_id,m.id),'file',slook.file_info(m.org_id,m.conversation_id,m.id))
-            || slook.message_tools(m.org_id,m.conversation_id,m.id)
+            'text',m.body,'version',m.version,'seq',m.seq,'created_at',m.created_at) || v.view
             FROM slook.message m JOIN slook.conversation ch ON (ch.org_id,ch.id)=(m.org_id,m.conversation_id)
+            JOIN slook.message_views($1,$3,ARRAY[$4::uuid]) v ON v.id=m.id
             WHERE m.org_id=$1 AND ch.workspace_id=$2 AND ch.id=$3 AND m.id=$4 AND m.body IS NOT NULL")
             .bind(self.org()).bind(self.id()).bind(c).bind(m).fetch_optional(&mut *tx).await?.ok_or(Error::Invisible)?;
         tx.commit().await?;
