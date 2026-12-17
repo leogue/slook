@@ -1,8 +1,33 @@
-use super::{Error, Workspace, key};
+use super::{A, B, Error, HUMAN, OTHER, Workspace, key, scope};
 use slook_storage::messaging::tools::{Extras, Mark, Reference};
 use uuid::Uuid;
 
-pub(super) async fn exercise(alice: &Workspace<'_>, bob: &Workspace<'_>, other: &Workspace<'_>) {
+/// What `slook.message_details` returns, called directly by `account` in `org`.
+async fn direct_view(
+    app: &sqlx::PgPool,
+    org: Uuid,
+    account: Uuid,
+    channel: Uuid,
+    id: Uuid,
+) -> Vec<serde_json::Value> {
+    let mut tx = scope(app, org, account).await;
+    let rows = sqlx::query_scalar("SELECT view FROM slook.message_details($1,$2,ARRAY[$3::uuid])")
+        .bind(A)
+        .bind(channel)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    rows
+}
+
+pub(super) async fn exercise(
+    app: &sqlx::PgPool,
+    alice: &Workspace<'_>,
+    bob: &Workspace<'_>,
+    other: &Workspace<'_>,
+) {
     let private = alice.create("Origin", true).await.unwrap();
     let public = alice.create("Destination", false).await.unwrap();
     bob.join(public).await.unwrap();
@@ -165,6 +190,15 @@ pub(super) async fn exercise(alice: &Workspace<'_>, bob: &Workspace<'_>, other: 
     let seen = alice.message(private, reply).await.unwrap();
     assert_eq!(seen["reacted"], serde_json::json!([]));
     assert_eq!(seen["reactions"]["👀"], 1);
+    // Called directly, the details still name the reader's own reactions only.
+    let direct = direct_view(app, A, OTHER, private, reply).await;
+    assert_eq!(direct[0]["reacted"], serde_json::json!(["👀"]));
+    assert_eq!(
+        direct_view(app, A, HUMAN, private, reply).await[0]["reacted"],
+        serde_json::json!([])
+    );
+    // Another organization learns nothing, even with the right identifiers.
+    assert!(direct_view(app, B, HUMAN, private, reply).await.is_empty());
     let silent = alice
         .post(private, key(205), Some(thread), "silent".into())
         .await
@@ -262,4 +296,9 @@ pub(super) async fn exercise(alice: &Workspace<'_>, bob: &Workspace<'_>, other: 
         Err(Error::Invisible)
     );
     assert!(bob.following(None).await.unwrap().is_empty());
+    // Back in the private channel, then removed: the direct call follows the participation.
+    assert_eq!(direct_view(app, A, OTHER, private, source).await.len(), 1);
+    alice.channel_member(private, key(10), false).await.unwrap();
+    assert!(direct_view(app, A, OTHER, private, source).await.is_empty());
+    assert_eq!(direct_view(app, A, HUMAN, private, source).await.len(), 1);
 }
