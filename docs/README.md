@@ -13,6 +13,7 @@ Point de départ : [README du projet](../README.md). Sauf indication explicite, 
 | Que vérifie WebAuthn avant la création d’une session ? | [Passkeys et menaces](passkeys.md) |
 | Comment démarrer le serveur et utiliser ses routes ? | [API locale](api.md) |
 | Comment sont enregistrées les clés et révoquées les sessions ? | [Identité persistante](sessions.md) |
+| Quels jetons et composants pour le client web ? | [Design system](design-system.md) |
 | Qui peut voir quoi ? Que protège réellement le post-quantique ? | [Sécurité et menaces](security.md) |
 | Comment chercher sans exposer de canaux privés ? | [Recherche et protocole pgvector](search.md) |
 | Qui peut déléguer, approuver ou interrompre une mission ? | [Agents et mémoire](agents.md) |
@@ -22,7 +23,7 @@ Point de départ : [README du projet](../README.md). Sauf indication explicite, 
 
 ## État des choix
 
-- **Exigences du projet** : backend Rust uniquement à ce stade, isolation multi-tenant par organisation avec [RLS PostgreSQL obligatoire](security.md) sur les tables métier, accès humain exclusivement par passkey, préparation post-quantique, portabilité Slack, agents prévus dans les identités dès le départ.
+- **Exigences du projet** : backend Rust ; client web initialisé (design system seulement, [ADR-010](decisions.md#adr-010--client-web-monopage-tanstack)), isolation multi-tenant par organisation avec [RLS PostgreSQL obligatoire](security.md) sur les tables métier, accès humain exclusivement par passkey, préparation post-quantique, portabilité Slack, agents prévus dans les identités dès le départ.
 - **Propositions** : monolithe modulaire, PostgreSQL, recherche hybride avec pgvector, délégation restreinte et pilote avec serveur de confiance. Voir les [ADR](decisions.md) avant implémentation.
 - **À mesurer** : qualité de recherche, performances, coûts, récupération de compte et valeur d’une mémoire validée. Un petit export ne constitue ni un benchmark ni une preuve de couverture.
 

@@ -5,7 +5,7 @@ Portée : tout le dépôt. Lire les consignes plus locales éventuelles. Pour le
 ## Avant une modification
 
 - Lire [l’index](docs/README.md), puis les fiches du domaine touché et [les décisions](docs/decisions.md). Distinguer proposition, exigence et code existant.
-- Monorepo : workspace Cargo dans `backend/`, client futur réservé dans `frontend/`, Compose à la racine. Ne pas installer de stack frontend sans demande. Voir [CONTRIBUTING.md](CONTRIBUTING.md) pour le flux de branches depuis `develop`.
+- Monorepo : workspace Cargo dans `backend/`, client web React/TanStack dans `frontend/` (voir [son guide](frontend/README.md)), Compose à la racine. Ne pas ajouter de dépendance frontend sans besoin explicite. Voir [CONTRIBUTING.md](CONTRIBUTING.md) pour le flux de branches depuis `develop`.
 - Garder les diffs ciblés. Ne pas écraser le travail existant. Documentation en français ; identifiants, contrats et noms de fichiers techniques en anglais.
 
 ## Règles de réalisation
@@ -28,6 +28,8 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
+
+Frontend : `pnpm check`, `pnpm test` et `pnpm build` depuis `frontend/`.
 
 Versionner `Cargo.lock` pour l’application. Si SQL ou les accès aux données changent, exécuter `sh backend/test-postgres.sh` (Docker, tests distincts de `cargo test`). Tester les migrations sur une base jetable vide et depuis la version précédente, avec un rôle applicatif non propriétaire pour les tests d’isolation. Jamais de migration sur une base réelle sans accord.
 

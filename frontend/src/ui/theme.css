@@ -1,0 +1,283 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque/wght.css";
+@import "@fontsource-variable/figtree/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+
+/*
+ * Slook design tokens, ported from the Sky design system (see docs/design-system.md).
+ * Tailwind's default palette, radii, shadows, fonts and text sizes are removed so
+ * that the app can only use these tokens. The 4px spacing grid is Tailwind's default.
+ *
+ * Every color is light-dark(light, dark): the theme follows the system and can be
+ * forced with data-theme="light" or data-theme="dark" on <html>.
+ *
+ * Fonts are self-hosted through Fontsource (OFL-1.1): no request leaves the origin.
+ */
+
+@theme {
+  --color-*: initial;
+
+  /* Surfaces and text */
+  --color-surface: light-dark(#f5f7fb, #0f1318);
+  --color-surface-raised: light-dark(#ffffff, #171c23);
+  --color-surface-container: light-dark(#eaeef6, #1c222b);
+  --color-surface-container-high: light-dark(#dfe5f0, #262d38);
+  /* Menus and listboxes: above everything, a step lighter than raised cards in dark mode */
+  --color-surface-overlay: light-dark(#ffffff, #212832);
+  --color-surface-inverse: light-dark(#1b222c, #e6ebf3);
+  --color-on-surface-inverse: light-dark(#eef2f8, #1b222c);
+  --color-ink: light-dark(#121923, #e7ecf4);
+  --color-ink-muted: light-dark(#4b5667, #a8b3c3);
+  --color-outline: light-dark(#717c8c, #8a95a6);
+  --color-outline-soft: light-dark(#d5dce7, #2f3742);
+
+  /* Azur: the main action of a view, selection, links */
+  --color-primary: light-dark(#1b55d9, #a8c5ff);
+  --color-on-primary: light-dark(#ffffff, #062a6e);
+  --color-primary-container: light-dark(#d8e4ff, #1a3f8f);
+  --color-on-primary-container: light-dark(#082a68, #d8e4ff);
+
+  /* Aurore: selected chips, occasional highlights */
+  --color-secondary: light-dark(#a52e69, #ffb0d1);
+  --color-on-secondary: light-dark(#ffffff, #5c0f37);
+  --color-secondary-container: light-dark(#ffd8e8, #7b2550);
+  --color-on-secondary-container: light-dark(#3c0421, #ffd8e8);
+
+  /* Soleil: the floating action button and nothing else */
+  --color-tertiary: light-dark(#6a5a00, #e8d04e);
+  --color-on-tertiary: light-dark(#ffffff, #383000);
+  --color-tertiary-container: light-dark(#ffe66b, #f2d94e);
+  --color-on-tertiary-container: light-dark(#211b00, #211b00);
+
+  /* Status: always paired with an icon or a word */
+  --color-success: light-dark(#00695d, #6fdbc8);
+  --color-on-success: light-dark(#ffffff, #003731);
+  --color-success-container: light-dark(#c5f2ea, #00504a);
+  --color-on-success-container: light-dark(#00201c, #c5f2ea);
+  --color-warning: light-dark(#8a5100, #ffb960);
+  --color-warning-container: light-dark(#ffdeb5, #6a3d00);
+  --color-on-warning-container: light-dark(#2c1700, #ffdeb5);
+  --color-danger: light-dark(#b3261e, #ffb3ab);
+  --color-on-danger: light-dark(#ffffff, #690005);
+  --color-danger-container: light-dark(#ffdad6, #8c1d18);
+  --color-on-danger-container: light-dark(#410002, #ffdad6);
+
+  /* AI agents, and only them */
+  --color-agent: light-dark(#6040c0, #cdbdff);
+  --color-on-agent: light-dark(#ffffff, #32177f);
+  --color-agent-container: light-dark(#e8deff, #4a2fa3);
+  --color-on-agent-container: light-dark(#1e0a5c, #e8deff);
+
+  /*
+   * Avatars of people: eight hues picked from the name (see avatarTone). No violet, kept for
+   * agents, and no red, kept for danger. Text keeps at least 7:1 on every background.
+   */
+  --color-avatar-1: light-dark(#d8e4ff, #1e3f86);
+  --color-on-avatar-1: light-dark(#0b2f73, #dbe6ff);
+  --color-avatar-2: light-dark(#c8efe9, #0f4d47);
+  --color-on-avatar-2: light-dark(#00443d, #c8f2ea);
+  --color-avatar-3: light-dark(#d6efc9, #2b4d1f);
+  --color-on-avatar-3: light-dark(#1d4410, #d8f2c8);
+  --color-avatar-4: light-dark(#ffe3b0, #5c3d00);
+  --color-on-avatar-4: light-dark(#4d3000, #ffe1a8);
+  --color-avatar-5: light-dark(#ffd9c7, #6b2c0c);
+  --color-on-avatar-5: light-dark(#5a2300, #ffdcca);
+  --color-avatar-6: light-dark(#ffd8e8, #6a1f45);
+  --color-on-avatar-6: light-dark(#5c0f37, #ffd6e7);
+  --color-avatar-7: light-dark(#cdeefc, #0e4558);
+  --color-on-avatar-7: light-dark(#003f55, #c9effd);
+  --color-avatar-8: light-dark(#e1e6ee, #343c48);
+  --color-on-avatar-8: light-dark(#2e3744, #dde3ec);
+
+  /* Classification levels C1 to C4: reserved to ClassificationBadge */
+  --color-level-1: light-dark(#e1e6ee, #2a323d);
+  --color-on-level-1: light-dark(#2e3744, #c9d2df);
+  --color-level-2: light-dark(#cfe0ff, #1a3f8f);
+  --color-on-level-2: light-dark(#0a2c6b, #d8e4ff);
+  --color-level-3: light-dark(#ffd08a, #7a4a00);
+  --color-on-level-3: light-dark(#3d2500, #ffe0b0);
+  --color-level-4: light-dark(#8c1d18, #ffb3ab);
+  --color-on-level-4: light-dark(#ffffff, #5f0a07);
+
+  --color-focus: var(--color-primary);
+  --color-scrim: light-dark(rgba(10, 14, 20, 0.5), rgba(0, 0, 0, 0.6));
+
+  /* Typography */
+  --font-*: initial;
+  --font-display: "Bricolage Grotesque Variable", "Figtree Variable", system-ui, sans-serif;
+  --font-sans: "Figtree Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
+
+  /* display, headline and title-lg go with font-display; the rest with font-sans */
+  --text-*: initial;
+  --text-display: 56px;
+  --text-display--line-height: 60px;
+  --text-display--letter-spacing: -0.02em;
+  --text-display--font-weight: 600;
+  --text-headline: 36px;
+  --text-headline--line-height: 42px;
+  --text-headline--letter-spacing: -0.015em;
+  --text-headline--font-weight: 600;
+  --text-title-lg: 24px;
+  --text-title-lg--line-height: 30px;
+  --text-title-lg--letter-spacing: -0.01em;
+  --text-title-lg--font-weight: 600;
+  --text-title: 18px;
+  --text-title--line-height: 24px;
+  --text-title--font-weight: 600;
+  --text-body-lg: 16px;
+  --text-body-lg--line-height: 24px;
+  --text-body-lg--font-weight: 400;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-body--font-weight: 400;
+  --text-label: 14px;
+  --text-label--line-height: 20px;
+  --text-label--letter-spacing: 0.005em;
+  --text-label--font-weight: 600;
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--letter-spacing: 0.02em;
+  --text-label-sm--font-weight: 600;
+  --text-mono: 13px;
+  --text-mono--line-height: 20px;
+  --text-mono--font-weight: 400;
+
+  /*
+   * Shape. Tailwind's built-in rounded-full is 2^31 px: animated toward a smaller radius
+   * with the overshooting spring easing, it goes negative, is clamped to 0 and the pill
+   * turns square while pressed. Clickable pills use rounded-pill instead: 64px stays finite,
+   * the 8% overshoot keeps it positive, and it still draws a pill up to 128px tall.
+   */
+  --radius-*: initial;
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-xl: 32px;
+  --radius-2xl: 48px;
+  --radius-pill: 64px;
+
+  /* Elevation: only for what floats */
+  --shadow-*: initial;
+  --shadow-1:
+    0 1px 2px light-dark(rgba(16, 24, 40, 0.08), rgba(0, 0, 0, 0.4)),
+    0 1px 3px light-dark(rgba(16, 24, 40, 0.06), rgba(0, 0, 0, 0.3));
+  --shadow-2:
+    0 4px 12px light-dark(rgba(16, 24, 40, 0.1), rgba(0, 0, 0, 0.5)),
+    0 1px 3px light-dark(rgba(16, 24, 40, 0.06), rgba(0, 0, 0, 0.3));
+  --shadow-3:
+    0 12px 32px light-dark(rgba(16, 24, 40, 0.16), rgba(0, 0, 0, 0.6)),
+    0 2px 6px light-dark(rgba(16, 24, 40, 0.08), rgba(0, 0, 0, 0.4));
+
+  /* Motion: shape changes spring (280ms), color and opacity ease (150ms) */
+  --ease-spring: cubic-bezier(0.3, 1.5, 0.5, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* A reaction or a count that changes: a short spring bump */
+  --animate-pop: pop 320ms var(--ease-spring);
+  @keyframes pop {
+    40% {
+      scale: 1.3;
+    }
+    100% {
+      scale: 1;
+    }
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-surface font-sans text-body text-ink antialiased;
+  }
+}
+
+/* Stroke icons: 2px, round caps and joins, on a 24px grid, in currentColor. */
+@utility icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Keyboard focus: solid 2px ring, offset by 2px. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+/* Shape changes spring, colors ease; instant under prefers-reduced-motion. */
+@utility motion-shape {
+  transition-property: border-radius, background-color, color, box-shadow;
+  transition-duration: 280ms, 150ms, 150ms, 150ms;
+  transition-timing-function:
+    var(--ease-spring), var(--ease-standard), var(--ease-standard), var(--ease-standard);
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 0ms;
+  }
+}
+
+/* Row actions, inside a `group` (a GroupedList row): shown on hover or keyboard
+   focus of the row (not the focus left by a click), always visible on touch screens. */
+@utility reveal-on-hover {
+  @media (hover: hover) {
+    opacity: 0;
+    .group:hover &,
+    .group:has(:focus-visible) & {
+      opacity: 1;
+    }
+  }
+}
+
+/* Hover and press: a veil of the text color at 8% then 14%. Disabled: 38% opacity. */
+@utility state-layer {
+  position: relative;
+  isolation: isolate;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: currentColor;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms var(--ease-standard);
+  }
+  &:hover::before {
+    opacity: 0.08;
+  }
+  &:active::before {
+    opacity: 0.14;
+  }
+  &:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+  &:disabled::before {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pop {
+    animation: none;
+  }
+}
