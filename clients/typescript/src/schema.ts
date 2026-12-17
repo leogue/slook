@@ -656,8 +656,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Aperçu de la première page d’un PDF
-         * @description PNG de la première page, au plus 800 pixels de côté, rendu une fois par le service PDFium isolé puis conservé. `404` pour un fichier qui n’est pas un PDF, ou si le rendu est désactivé ou refusé : afficher le fichier sans aperçu.
+         * Aperçu d’une page d’un PDF
+         * @description Sans `page` : PNG de la première page, au plus 800 pixels de côté, rendu une fois par le service PDFium isolé puis conservé. Avec `page` (à partir de 0) : la page demandée pour la visionneuse, au plus 1 600 pixels de côté, rendue à chaque demande et non conservée ; l’en-tête `X-Page-Count` donne le nombre de pages. `404` pour un fichier qui n’est pas un PDF, une page au-delà de la fin, ou si le rendu est désactivé ou refusé : afficher le fichier sans aperçu.
          */
         get: operations["previewFile"];
         put?: never;
@@ -3688,7 +3688,9 @@ export interface operations {
     };
     previewFile: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+            };
             header?: never;
             path: {
                 channel: string;
@@ -3704,6 +3706,8 @@ export interface operations {
             /** @description Succès. */
             200: {
                 headers: {
+                    /** @description Nombre de pages, seulement avec `page`. */
+                    "X-Page-Count"?: number;
                     [name: string]: unknown;
                 };
                 content: {

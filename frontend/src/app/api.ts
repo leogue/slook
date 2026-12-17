@@ -202,6 +202,16 @@ export function spaceApi(space: Space) {
         return null;
       }
     },
+    /** One page of a PDF for the viewer, with the page count; `null` when it cannot be shown. */
+    page: async (id: string, message: string, file: string, page: number) => {
+      const { data, response } = await api.GET(`${M}/file/{file}/preview`, {
+        params: { path: { ...onMessage(id, message), file }, query: { page } },
+        parseAs: 'blob',
+      });
+      const count = Number(response.headers.get('x-page-count'));
+      if (!response.ok || !data || !Number.isInteger(count) || count < 1) return null;
+      return { png: data, count };
+    },
     downloadText: (id: string, message: string, document: string) =>
       unwrap(
         api.GET(`${M}/attachment/{document}`, {

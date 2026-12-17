@@ -11,6 +11,7 @@ export {
   FileIcon,
   type FileKind,
 } from './chat/file-card';
+export { FileViewer, type FileViewerProps } from './chat/file-viewer';
 export {
   formatBytes,
   formatDay,

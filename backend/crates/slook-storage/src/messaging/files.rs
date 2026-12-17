@@ -1,13 +1,12 @@
 use super::{Error, Result, Workspace};
 use uuid::Uuid;
 
-pub enum Preview {
-    Stored(Vec<u8>),
-    /// Not rendered yet: the size and digest to fetch and check the PDF.
-    Missing {
-        size: i32,
-        digest: Vec<u8>,
-    },
+/// A PDF the reader can see: its kept first page, if any, and what is needed to fetch
+/// and check the original for any other page.
+pub struct Preview {
+    pub stored: Option<Vec<u8>>,
+    pub size: i32,
+    pub digest: Vec<u8>,
 }
 
 pub enum Reservation {
@@ -95,11 +94,12 @@ impl Workspace<'_> {
             WHERE f.org_id=$1 AND ch.workspace_id=$2 AND f.conversation_id=$3 AND f.message_id=$4 AND f.id=$5 AND f.state='ready'")
             .bind(self.org()).bind(self.id()).bind(c).bind(m).bind(id).fetch_optional(&mut *tx).await?.ok_or(Error::Invisible)?;
         tx.commit().await?;
-        Ok(match row {
-            (kind, _, _, _) if kind != "application/pdf" => None,
-            (_, Some(png), _, _) => Some(Preview::Stored(png)),
-            (_, None, size, digest) => Some(Preview::Missing { size, digest }),
-        })
+        let (kind, stored, size, digest) = row;
+        Ok((kind == "application/pdf").then_some(Preview {
+            stored,
+            size,
+            digest,
+        }))
     }
     /// Keeps a rendered first page. The first one wins; later ones are ignored.
     pub async fn keep_preview(&self, c: Uuid, m: Uuid, id: Uuid, png: &[u8]) -> Result<()> {

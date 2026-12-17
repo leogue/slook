@@ -11,7 +11,7 @@ use axum::{
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use slook_storage::messaging::files::{Preview, Reservation};
+use slook_storage::messaging::files::Reservation;
 use std::time::Duration;
 use tokio::{sync::Semaphore, time::timeout};
 
@@ -183,46 +183,67 @@ async fn download(
 }
 /// First page of a PDF, rendered once by the isolated service and then kept. `404` for any
 /// other file, and when nothing can be rendered: the client shows the file without it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Page {
+    /// Any page, counted from 0, at full size for the viewer; without it, the kept first page.
+    page: Option<u16>,
+}
 async fn preview(
     State(app): State<App>,
     headers: HeaderMap,
     Path(t): Path<Target>,
+    Query(query): Query<Page>,
 ) -> Api<Response> {
     let ws = scope(&app, &headers, t.org, t.workspace).await?;
-    let png = match ws
+    let found = ws
         .file_preview(t.channel, t.message, t.file)
         .await
         .map_err(status)?
-        .ok_or(StatusCode::NOT_FOUND)?
-    {
-        Preview::Stored(png) => png,
-        Preview::Missing { size, digest } => {
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let (png, count) = match (query.page, found.stored) {
+        (None, Some(png)) => (png, None),
+        (page, _) => {
             let store = app.objects.as_ref().ok_or(StatusCode::NOT_FOUND)?;
             let data = {
                 let _permit = TRANSFERS
                     .try_acquire()
                     .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
                 store
-                    .get(t.org, t.file, size, &digest)
+                    .get(t.org, t.file, found.size, &found.digest)
                     .await
                     .ok_or(UNAVAILABLE)?
             };
-            let png = match super::index::pdf::first_page(data.to_vec()).await {
-                Ok(png) => png,
+            let rendered = match page {
+                None => super::index::pdf::first_page(data.to_vec())
+                    .await
+                    .map(|png| (png, None)),
+                Some(n) => super::index::pdf::page(data.to_vec(), n)
+                    .await
+                    .map(|(count, png)| (png, Some(count))),
+            };
+            let (png, count) = match rendered {
+                Ok(done) => done,
                 Err(StatusCode::SERVICE_UNAVAILABLE) => return Err(UNAVAILABLE),
-                // Renderer off, or a PDF it refuses: no preview, not an error.
+                // Renderer off, a page past the end or a PDF it refuses: nothing to show.
                 Err(_) => return Err(StatusCode::NOT_FOUND),
             };
             // Access is checked again before keeping and returning it.
-            scope(&app, &headers, t.org, t.workspace)
-                .await?
-                .keep_preview(t.channel, t.message, t.file, &png)
-                .await
-                .map_err(status)?;
-            png
+            let ws = scope(&app, &headers, t.org, t.workspace).await?;
+            if page.is_none() {
+                ws.keep_preview(t.channel, t.message, t.file, &png)
+                    .await
+                    .map_err(status)?;
+            } else {
+                ws.file_preview(t.channel, t.message, t.file)
+                    .await
+                    .map_err(status)?
+                    .ok_or(StatusCode::NOT_FOUND)?;
+            }
+            (png, count)
         }
     };
-    Ok((
+    let mut response = (
         [
             (header::CONTENT_TYPE, "image/png"),
             (header::CACHE_CONTROL, "private, max-age=3600"),
@@ -230,7 +251,13 @@ async fn preview(
         ],
         png,
     )
-        .into_response())
+        .into_response();
+    if let Some(count) = count {
+        response
+            .headers_mut()
+            .insert("x-page-count", header::HeaderValue::from(count));
+    }
+    Ok(response)
 }
 async fn remove(
     State(app): State<App>,

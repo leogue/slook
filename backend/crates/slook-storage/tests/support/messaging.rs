@@ -1085,7 +1085,11 @@ async fn previews(
     );
     assert!(matches!(
         bob.file_preview(private, pdf_post, pdf).await.unwrap(),
-        Some(Preview::Missing { size: 9, .. })
+        Some(Preview {
+            stored: None,
+            size: 9,
+            ..
+        })
     ));
     let png = b"\x89PNG\r\n\x1a\npreview";
     assert_eq!(
@@ -1100,7 +1104,7 @@ async fn previews(
         .unwrap();
     assert!(matches!(
         alice.file_preview(private, pdf_post, pdf).await.unwrap(),
-        Some(Preview::Stored(stored)) if stored == png
+        Some(Preview { stored: Some(stored), .. }) if stored == png
     ));
     assert!(
         alice

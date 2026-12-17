@@ -7982,7 +7982,7 @@
         "tags": [
           "fichiers"
         ],
-        "summary": "Aperçu de la première page d’un PDF",
+        "summary": "Aperçu d’une page d’un PDF",
         "parameters": [
           {
             "name": "org",
@@ -8028,6 +8028,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            }
           }
         ],
         "responses": {
@@ -8038,6 +8048,15 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "X-Page-Count": {
+                "description": "Nombre de pages, seulement avec `page`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
                 }
               }
             }
@@ -8058,7 +8077,7 @@
             "$ref": "#/components/responses/E503"
           }
         },
-        "description": "PNG de la première page, au plus 800 pixels de côté, rendu une fois par le service PDFium isolé puis conservé. `404` pour un fichier qui n’est pas un PDF, ou si le rendu est désactivé ou refusé : afficher le fichier sans aperçu."
+        "description": "Sans `page` : PNG de la première page, au plus 800 pixels de côté, rendu une fois par le service PDFium isolé puis conservé. Avec `page` (à partir de 0) : la page demandée pour la visionneuse, au plus 1 600 pixels de côté, rendue à chaque demande et non conservée ; l’en-tête `X-Page-Count` donne le nombre de pages. `404` pour un fichier qui n’est pas un PDF, une page au-delà de la fin, ou si le rendu est désactivé ou refusé : afficher le fichier sans aperçu."
       }
     }
   },

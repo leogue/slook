@@ -41,6 +41,16 @@ pub(in crate::messaging) async fn first_page(bytes: Vec<u8>) -> Api<Vec<u8>> {
     }
     Ok(png)
 }
+/// One page for the viewer, and the document's page count.
+pub(in crate::messaging) async fn page(bytes: Vec<u8>, index: u16) -> Api<(u16, Vec<u8>)> {
+    let out = call(&format!("page/{index}"), bytes, (4 << 20) + 2).await?;
+    match out.split_first_chunk::<2>() {
+        Some((count, png)) if png.starts_with(b"\x89PNG\r\n\x1a\n") => {
+            Ok((u16::from_be_bytes(*count), png.to_vec()))
+        }
+        _ => Err(INVALID),
+    }
+}
 async fn call(route: &str, bytes: Vec<u8>, limit: usize) -> Api<Vec<u8>> {
     if std::env::var("SLOOK_PDF").as_deref() != Ok("true") {
         return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);

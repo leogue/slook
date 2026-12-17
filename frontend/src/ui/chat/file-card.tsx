@@ -165,7 +165,10 @@ export type FileCardProps = {
   preview?: { src: string; alt: string } | null;
   /** Shown while the preview is on its way. */
   previewPending?: boolean;
+  /** Downloads the file. */
   onOpen?: () => void;
+  /** Opens the file in the viewer; without it, a click downloads. */
+  onView?: () => void;
 };
 
 /** A file in a message: icon by kind, name, kind and size, then a preview when there is one. */
@@ -176,17 +179,25 @@ export function FileCard({
   preview,
   previewPending,
   onOpen,
+  onView,
 }: FileCardProps) {
   const { kind, label } = describeFile(name, mediaType);
   const meta = `${label} · ${formatBytes(bytes)}`;
+  const primary = onView ?? onOpen;
+  const verb = onView ? 'Ouvrir' : 'Télécharger';
+  const download = onView && (
+    <IconButton size="sm" label={`Télécharger ${name}`} onClick={onOpen} className="shrink-0">
+      <Download className="icon" aria-hidden="true" />
+    </IconButton>
+  );
   if (kind === 'image' && (preview || previewPending)) {
     return (
       <figure className="group/file relative w-fit max-w-full">
         <button
           type="button"
-          onClick={onOpen}
-          aria-label={`Télécharger ${name}, ${meta}`}
-          className="focus-ring block overflow-hidden rounded-md border border-outline-soft bg-surface-container"
+          onClick={primary}
+          aria-label={`${verb} ${name}, ${meta}`}
+          className="focus-ring block cursor-zoom-in overflow-hidden rounded-md border border-outline-soft bg-surface-container"
         >
           {preview ? (
             <img
@@ -201,33 +212,37 @@ export function FileCard({
         <figcaption className="mt-1 flex items-center gap-2 text-label-sm text-ink-muted">
           <span className="truncate">{name}</span>
           <span className="shrink-0">{formatBytes(bytes)}</span>
+          {download}
         </figcaption>
       </figure>
     );
   }
   return (
     <div className="w-full max-w-md overflow-hidden rounded-md border border-outline-soft bg-surface-container">
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={`Télécharger ${name}, ${meta}`}
-        className="state-layer focus-ring flex w-full items-center gap-3 p-3 text-left"
-      >
-        <FileIcon kind={kind} />
-        <span className="grid min-w-0 flex-1">
-          <span className="truncate text-label text-ink">{name}</span>
-          <span className="truncate text-label-sm text-ink-muted">{meta}</span>
-        </span>
-        <Download className="icon shrink-0 text-ink-muted" aria-hidden="true" />
-      </button>
+      <div className="flex items-center pr-2">
+        <button
+          type="button"
+          onClick={primary}
+          aria-label={`${verb} ${name}, ${meta}`}
+          className="state-layer focus-ring flex min-w-0 flex-1 items-center gap-3 p-3 text-left"
+        >
+          <FileIcon kind={kind} />
+          <span className="grid min-w-0 flex-1">
+            <span className="truncate text-label text-ink">{name}</span>
+            <span className="truncate text-label-sm text-ink-muted">{meta}</span>
+          </span>
+          {!onView && <Download className="icon shrink-0 text-ink-muted" aria-hidden="true" />}
+        </button>
+        {download}
+      </div>
       {kind === 'pdf' &&
         (preview ? (
           <button
             type="button"
-            onClick={onOpen}
+            onClick={primary}
             tabIndex={-1}
             aria-hidden="true"
-            className="block max-h-72 w-full overflow-hidden border-t border-outline-soft"
+            className="block max-h-72 w-full cursor-zoom-in overflow-hidden border-t border-outline-soft"
           >
             <img src={preview.src} alt="" className="w-full object-cover object-top" />
           </button>

@@ -2,6 +2,7 @@
 use axum::{
     Router,
     body::{Body, to_bytes},
+    extract::Path,
     http::StatusCode as Code,
     routing::post,
 };
@@ -85,6 +86,26 @@ fn preview() -> Option<()> {
     out.write_all(&png).ok()?;
     out.flush().ok()
 }
+/// One page for the viewer: the page count (u16-be), then the page as a PNG.
+fn page(index: Option<String>) -> Option<()> {
+    let index: u16 = index?.parse().ok()?;
+    let bytes = input()?;
+    let pdfium = library()?;
+    let document = open(&pdfium, &bytes)?;
+    let pages = document.pages();
+    let count = u16::try_from(pages.len()).ok()?;
+    if index >= count {
+        return None;
+    }
+    let png = png_of(&pages.get(i32::from(index)).ok()?, 1600.0)?;
+    if png.len() > 4 << 20 {
+        return None;
+    }
+    let mut out = std::io::stdout().lock();
+    out.write_all(&count.to_be_bytes()).ok()?;
+    out.write_all(&png).ok()?;
+    out.flush().ok()
+}
 fn render() -> Option<()> {
     let bytes = input()?;
     let pdfium = library()?;
@@ -112,12 +133,13 @@ fn render() -> Option<()> {
     }
     out.flush().ok()
 }
-async fn process(mode: &'static str, body: Body) -> Result<Vec<u8>, Code> {
+async fn process(mode: &'static str, page: u16, body: Body) -> Result<Vec<u8>, Code> {
     let bytes = to_bytes(body, MAX_INPUT)
         .await
         .map_err(|_| Code::PAYLOAD_TOO_LARGE)?;
     let mut child = Command::new("/opt/slook-pdf")
         .arg(mode)
+        .arg(page.to_string())
         .env_clear()
         .kill_on_drop(true)
         .stdin(Stdio::piped())
@@ -145,9 +167,9 @@ async fn process(mode: &'static str, body: Body) -> Result<Vec<u8>, Code> {
     }
     Ok(output)
 }
-async fn handle(mode: &'static str, body: Body) -> Result<Vec<u8>, Code> {
+async fn handle(mode: &'static str, page: u16, body: Body) -> Result<Vec<u8>, Code> {
     let _slot = SLOT.try_acquire().map_err(|_| Code::TOO_MANY_REQUESTS)?;
-    timeout(Duration::from_secs(20), process(mode, body))
+    timeout(Duration::from_secs(20), process(mode, page, body))
         .await
         .map_err(|_| Code::REQUEST_TIMEOUT)?
 }
@@ -156,6 +178,7 @@ async fn main() {
     let done = match std::env::args().nth(1).as_deref() {
         Some("render") => Some(render().is_some()),
         Some("preview") => Some(preview().is_some()),
+        Some("page") => Some(page(std::env::args().nth(2)).is_some()),
         _ => None,
     };
     if let Some(done) = done {
@@ -165,8 +188,12 @@ async fn main() {
     axum::serve(
         listener,
         Router::new()
-            .route("/render", post(|body| handle("render", body)))
-            .route("/preview", post(|body| handle("preview", body))),
+            .route("/render", post(|body| handle("render", 0, body)))
+            .route("/preview", post(|body| handle("preview", 0, body)))
+            .route(
+                "/page/{n}",
+                post(|Path(n): Path<u16>, body| handle("page", n, body)),
+            ),
     )
     .await
     .unwrap();
