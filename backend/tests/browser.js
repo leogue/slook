@@ -226,6 +226,21 @@ async ([org, workspace, code, archive, pdf]) => {
     check(pending.principal_id === invite.principal_id && pending.guest && !pending.enrollment && !pending.account_id, 'invitation');
     await request('DELETE', `${base}/invitations/${invite.principal_id}`, undefined, 204);
     check((await request('GET', base + '/team-events'))[0].action === 'cancel_invitation', 'administrative audit');
+    const groups = base + '/groups';
+    const group = await request('POST', groups, { handle: 'design' }, 201);
+    const team = groups + '/' + group.id;
+    await request('PUT', `${team}/members/${self.id}`, undefined, 204);
+    await request('PATCH', team, { handle: 'studio' }, 204);
+    const [studio] = await request('GET', groups);
+    check(studio.handle === 'studio' && studio.members[0] === self.id, 'team group');
+    const grants = path + '/group-permissions';
+    await request('PUT', grants + '/' + group.id, { publish: true, moderate: false }, 204);
+    check((await request('GET', grants))[0].publish, 'channel grant');
+    const mention = await request('POST', messages, { text: 'Studio', mention_group_id: group.id }, 201,
+        { 'Idempotency-Key': crypto.randomUUID() });
+    check((await request('GET', messages + '/' + mention.id)).mentions[0] === self.id, 'group mention');
+    await request('DELETE', team, undefined, 204);
+    check(!(await request('GET', grants)).length, 'grant cleanup');
     const keys = await request('GET', '/v1/me/passkeys');
     await request('DELETE', '/v1/me/passkeys/' + keys.ids[0], undefined, 409);
     await auth('logout', {}, 204);

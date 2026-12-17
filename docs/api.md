@@ -60,7 +60,7 @@ Sous `/v1/organizations/{org}/workspaces/{workspace}`, `GET /channels/{channel}`
 | `{"action":"edit","title":"Produit","topic":"Livraison","description":"Équipe produit"}` | Propriétaire ou gestionnaire. Un à trois champs, respectivement 100, 250 et 2 000 caractères. Une chaîne vide efface le sujet ou la description. |
 | `{"action":"promote","principal_id":"…"}` / `demote` | Le propriétaire nomme ou retire un gestionnaire parmi les participants humains actifs. Plusieurs gestionnaires sont possibles. |
 | `{"action":"transfer","principal_id":"…"}` | Le propriétaire cède le canal à un participant humain actif. Il redevient simple participant et peut alors partir. Les agents de l’ancien propriétaire sont retirés. |
-| `{"action":"posting","posting":"managers"}` | Le propriétaire réserve les messages, réponses, corrections et nouveaux fichiers aux gestionnaires et à lui-même. `participants` rétablit le mode normal. Réactions et suppression de ses propres messages restent possibles. |
+| `{"action":"posting","posting":"managers"}` | Le propriétaire réserve les messages, réponses, corrections et nouveaux fichiers aux gestionnaires, aux groupes autorisés à publier et à lui-même. `participants` rétablit le mode normal. Réactions et suppression de ses propres messages restent possibles. |
 | `{"action":"archive"}` / `restore` | Propriétaire. L’archive reste consultable par les lecteurs autorisés. Restaurer avant de modifier ses paramètres. |
 | `{"action":"make_private"}` | Propriétaire. Seuls les participants actuels conservent l’accès. Cela ne récupère pas les copies déjà téléchargées. |
 | `{"action":"publish_history","confirm_seq":42}` | Propriétaire. **Tout l’historique et ses fichiers deviennent lisibles par chaque membre de l’espace.** Présenter cette conséquence avant confirmation ; `confirm_seq` doit correspondre au `last_seq` consulté. Ne jamais réessayer automatiquement après un `412`. |
@@ -208,6 +208,24 @@ Un **invité** n’accède qu’aux canaux auxquels un responsable l’ajoute, m
 - `PUT /profile/avatar` : corps `application/octet-stream`, exactement 64 × 64 pixels RGBA8 bruts (16 384 octets, lignes de haut en bas). Le client décode et recadre localement. `DELETE /profile/avatar` retire l’avatar. `GET /members/{principal}/avatar` renvoie les octets ou `404`. Aucun lien externe ni décodeur d’image côté serveur.
 - `PATCH /members/{principal}/access` : propriétaire de l’organisation uniquement. `{"action":"admin"}` ou `member` modifie le rôle dans **toute l’organisation**. `suspend` retire les participations et le rôle administrateur. `reactivate` rétablit le rôle membre et les espaces encore accordés, pas les anciens directs ni les participations privées. Le compte global et les autres organisations restent indépendants. Ni auto-modification ni modification d’un propriétaire. Transférer les canaux avant une suspension planifiée.
 - `GET /suspended` : personnes suspendues encore rattachées à l’espace. `GET /team-events?before={id}` : 50 derniers événements de gestion de l’équipe, ordre décroissant, curseur exclusif. L’événement indique l’acteur local, l’action, la cible et l’horodatage, jamais les secrets ni les messages. Portée : espace dans lequel la commande a été exécutée ; ce n’est pas un journal de toutes les actions de la plateforme.
+
+## Groupes d’utilisateurs et délégation par canal
+
+Préfixe `/v1/organizations/{org}/workspaces/{workspace}`. Un groupe d’utilisateurs n’est ni une discussion directe de groupe ni une liste d’accès à un canal. Les invités sont exclus de ce répertoire. Toutes les mutations demandent une authentification récente.
+
+| Route | Contrat |
+| --- | --- |
+| `GET /groups` | Membres non invités : groupes de l’espace, `id`, `handle` et liste `members` d’identifiants locaux. |
+| `POST /groups` | Administrateur ou propriétaire : `{"handle":"engineering"}` → `201` avec `id`. 100 groupes au maximum par espace. Nom unique de 1 à 40 caractères, première lettre minuscule ASCII, puis minuscules ASCII, chiffres, `_` ou `-`. `here`, `channel` et `everyone` réservés. |
+| `PATCH /groups/{group}` / `DELETE /groups/{group}` | Renommer avec `handle` ou supprimer le groupe et ses délégations. Le renommage conserve les droits attachés à l’identifiant. |
+| `PUT` / `DELETE /groups/{group}/members/{principal}` | Ajouter ou retirer un humain actif non invité de l’espace. 100 personnes au maximum par groupe. Retrait automatique lors d’une suspension ou d’une révocation dans l’espace. |
+| `GET /channels/{channel}/group-permissions` | Participants non invités : délégations du canal. |
+| `PUT /channels/{channel}/group-permissions/{group}` | Propriétaire du canal uniquement. Remplace les deux droits avec `{"publish":true,"moderate":false}`. Les deux à `false` retirent la délégation. |
+| `DELETE /channels/{channel}/group-permissions/{group}` | Retirer les deux droits sans modifier les participations. |
+
+Seuls les administrateurs et propriétaires d’organisation modifient le répertoire des groupes. En accordant des droits à un groupe, le propriétaire du canal délègue donc à ces responsables le choix des bénéficiaires **parmi les participants**. `publish` permet de publier dans un canal restreint. `moderate` permet de supprimer les messages des participants ordinaires, jamais ceux du propriétaire, des gestionnaires ou des autres modérateurs. Aucun de ces droits ne permet d’inviter quelqu’un ou de changer les paramètres. Les fiches de canaux donnent les droits effectifs `can_post` et `can_moderate`. Il ne s’agit pas de rôles globaux personnalisables.
+
+Pour une mention de groupe, le client résout `@engineering` via `GET /groups` puis transmet `mention_group_id` lors de la publication, sans `mentions` ni `mention_channel`. Hors directs, le serveur notifie seulement les membres déjà participants et non en sourdine. La liste `mentions` conserve les destinataires résolus à la création, pas l’appartenance future. Au-delà de 20 participants ciblés, toute la publication est refusée (`422`) plutôt que d’envoyer des notifications partielles.
 
 ## Accès d’équipe et messages directs
 

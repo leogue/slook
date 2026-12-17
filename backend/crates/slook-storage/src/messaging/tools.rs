@@ -17,11 +17,19 @@ pub struct Extras {
     pub reference: Option<Reference>,
     pub mentions: Vec<Uuid>,
     pub mention_channel: bool,
+    pub mention_group_id: Option<Uuid>,
 }
 impl Extras {
     pub(super) fn fingerprint(&mut self, hash: &mut Sha256) -> Result<()> {
         if self.mentions.len() > 20 || self.reference.is_some_and(|r| r.version < 1) {
             return Err(Error::Invalid);
+        }
+        if let Some(group) = self.mention_group_id {
+            if self.mention_channel || !self.mentions.is_empty() {
+                return Err(Error::Invalid);
+            }
+            hash.update([3]);
+            hash.update(group.as_bytes());
         }
         self.mentions.sort_unstable();
         if self.mentions.windows(2).any(|p| p[0] == p[1]) {
