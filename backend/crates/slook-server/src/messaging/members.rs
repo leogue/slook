@@ -1,6 +1,6 @@
 use super::{
     Api, App, HeaderMap, Json, Path, Router, State, StatusCode, Uuid, Value, Workspace,
-    WorkspaceKey, get, json, post, scope, status,
+    WorkspaceKey, every, get, json, post, scope, status,
 };
 use crate::session;
 use axum::routing::{delete, put};
@@ -13,7 +13,7 @@ async fn list_workspaces(
     State(app): State<App>,
     headers: HeaderMap,
     Path(org): Path<Uuid>,
-) -> Api<Json<Vec<Value>>> {
+) -> Api<Json<Value>> {
     let actor = crate::account(&app, &headers).await?;
     let rows = slook_storage::workspaces(
         &app.data,
@@ -22,7 +22,7 @@ async fn list_workspaces(
     )
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(Json(rows))
+    Ok(every(rows))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,6 +67,8 @@ pub(super) fn routes() -> Router<App> {
         .route("/members/{principal}/approve", post(approve))
         .route("/members/{principal}", delete(revoke).put(share))
         .route("/directs", post(direct))
+        .route("/channels/{channel}/members", get(participants))
+        .route("/channels/{channel}/leave", post(leave))
         .route(
             "/channels/{channel}/members/{principal}",
             put(add).delete(remove),
@@ -89,12 +91,37 @@ pub(super) async fn recent<'a>(
     };
     Ok(Workspace::new(&app.data, actor, key))
 }
+async fn participants(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((org, ws, c)): Path<(Uuid, Uuid, Uuid)>,
+) -> Api<Json<Value>> {
+    Ok(every(
+        scope(&app, &headers, org, ws)
+            .await?
+            .participants(c)
+            .await
+            .map_err(status)?,
+    ))
+}
+async fn leave(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((org, ws, c)): Path<(Uuid, Uuid, Uuid)>,
+) -> Api<StatusCode> {
+    scope(&app, &headers, org, ws)
+        .await?
+        .leave(c)
+        .await
+        .map_err(status)?;
+    Ok(StatusCode::NO_CONTENT)
+}
 async fn directory(
     State(app): State<App>,
     headers: HeaderMap,
     Path((org, ws)): Path<(Uuid, Uuid)>,
-) -> Api<Json<Vec<Value>>> {
-    Ok(Json(
+) -> Api<Json<Value>> {
+    Ok(every(
         scope(&app, &headers, org, ws)
             .await?
             .members()

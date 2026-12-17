@@ -32,9 +32,9 @@ La première commande lance formatage en mode vérification, Clippy et tests, pu
 
 ## Test navigateur facultatif
 
-Depuis la racine du dépôt, avec Docker Compose, Google Chrome et le module Python `playwright` installés, libérer `127.0.0.1:8443` puis lancer `python3 backend/tests/browser.py`. Le test démarre un projet Compose aléatoire, emploie une passkey CTAP2 virtuelle et ne modifie pas les certificats de confiance du système. Seul le contexte navigateur de test accepte le certificat local. Les données synthétiques et les volumes de ce projet sont supprimés à la sortie normale ou en cas d’échec du scénario.
+Depuis la racine du dépôt, avec Docker Compose, Google Chrome et les modules Python `playwright` et `jsonschema` installés, libérer `127.0.0.1:8443` puis lancer `python3 backend/tests/browser.py`. Le test démarre un projet Compose aléatoire, emploie une passkey CTAP2 virtuelle et ne modifie pas les certificats de confiance du système. Le scénario couvre aussi la panne et la reprise de RustFS, le rendu PDFium d’un PDF synthétique, la recherche par page et le retrait. Le modèle est simulé, sans téléchargement de poids. Seul le contexte navigateur de test accepte le certificat local. Les données synthétiques et les volumes de ce projet sont supprimés à la sortie normale ou en cas d’échec du scénario.
 
-Le parcours couvre notamment la non-réutilisation du défi, les messages, réactions, changements, recherche, curseurs de lecture et fermeture du WebSocket après déconnexion. Il ne valide pas les authentificateurs matériels.
+Le parcours couvre notamment la non-réutilisation du défi, les messages, réactions, changements, recherche, curseurs de lecture et fermeture du WebSocket après déconnexion. Plusieurs personnes connectées en même temps vérifient ensuite publications simultanées, présence, frappe, reprise après coupure et perte d’accès. Chaque échange JSON est comparé au [contrat OpenAPI](openapi.json) ; les opérations non parcourues sont listées à la fin. Il ne valide pas les authentificateurs matériels.
 
 ## Tests PostgreSQL isolés
 
@@ -42,7 +42,7 @@ Le parcours couvre notamment la non-réutilisation du défi, les messages, réac
 sh backend/test-postgres.sh
 ```
 
-Cette suite est distincte de `cargo test --workspace`. Elle lance quatre bases PostgreSQL 17 jetables dans un projet Compose dédié, applique les migrations SQLx et vérifie la RLS avec des connexions distinctes. Pas de `DATABASE_URL` à fournir ni de volume de développement monté. Les identifiants de test ne servent qu’à ce scénario. Voir [persistance et RLS](../docs/postgres.md).
+Cette suite est distincte de `cargo test --workspace`. Elle lance huit bases PostgreSQL 17 jetables dans un projet Compose dédié, applique les migrations SQLx et vérifie la RLS avec des connexions distinctes. Pas de `DATABASE_URL` à fournir ni de volume de développement monté. Les identifiants de test ne servent qu’à ce scénario. Voir [persistance et RLS](../docs/postgres.md).
 
 ## Base de développement facultative
 

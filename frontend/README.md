@@ -1,6 +1,6 @@
 # Frontend
 
-Client web de Slook : application monopage React avec [TanStack Router](https://tanstack.com/router) (routes par fichiers) et [TanStack Query](https://tanstack.com/query), construite par Vite et stylée avec Tailwind CSS v4. Le choix est une proposition : voir [ADR-010](../docs/decisions.md#adr-010--client-web-monopage-tanstack).
+Client web de Slook : application monopage React avec [TanStack Router](https://tanstack.com/router) (routes par fichiers) et [TanStack Query](https://tanstack.com/query), construite par Vite et stylée avec Tailwind CSS v4. Le choix est une proposition : voir [ADR-015](../docs/decisions.md#adr-015--client-web-monopage-tanstack-proposé).
 
 **État : initialisation.** Le client contient le design system et une page de démonstration. Aucun appel au serveur, aucune authentification ni donnée réelle.
 

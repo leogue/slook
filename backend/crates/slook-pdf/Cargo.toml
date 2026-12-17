@@ -1,0 +1,15 @@
+[package]
+name = "slook-pdf"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+axum = "0.8"
+pdfium-render = { version = "0.9.7", default-features = false, features = ["pdfium_8125", "thread_safe"] }
+png = "0.18"
+tokio = { version = "1", features = ["macros", "rt", "net", "sync", "process", "time", "io-util"] }
+
+[lints]
+workspace = true

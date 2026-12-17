@@ -33,6 +33,7 @@ fn fixture(kind: ConversationKind) -> (HumanAccess, Conversation) {
             principal,
             resource: workspace,
         }),
+        publication_grant: None,
         conversation: Some(Membership {
             principal,
             resource: key,
@@ -44,6 +45,7 @@ fn fixture(kind: ConversationKind) -> (HumanAccess, Conversation) {
             key,
             kind,
             publication: Publication::Published,
+            posting: slook_domain::channel::Posting::Participants,
         },
     )
 }
@@ -160,6 +162,36 @@ fn inactive_and_machine_profiles_cannot_use_the_human_path() {
         access.principal.state = state;
         denied(&access, &channel);
     }
+}
+
+#[test]
+fn guests_need_explicit_channel_participation_and_never_receive_directs() {
+    let (mut access, mut channel) = fixture(ConversationKind::PublicChannel);
+    access.principal.state = PrincipalState::Human {
+        account: access.account,
+        role: OrganizationRole::Guest,
+    };
+    assert!(post(&access, &channel).is_ok());
+    channel.kind = ConversationKind::Direct;
+    denied(&access, &channel);
+    channel.kind = ConversationKind::PublicChannel;
+    access.conversation = None;
+    denied(&access, &channel);
+}
+
+#[test]
+fn announcements_require_a_grant_for_this_channel_and_current_participation() {
+    let (mut access, mut channel) = fixture(ConversationKind::PublicChannel);
+    channel.posting = slook_domain::channel::Posting::Managers;
+    assert!(access.can_read(&channel));
+    assert!(post(&access, &channel).is_err());
+    access.publication_grant = access.conversation;
+    assert!(post(&access, &channel).is_ok());
+    access.publication_grant.as_mut().unwrap().resource.id = id(18);
+    assert!(post(&access, &channel).is_err());
+    access.publication_grant = access.conversation;
+    access.conversation = None;
+    assert!(post(&access, &channel).is_err());
 }
 
 #[test]

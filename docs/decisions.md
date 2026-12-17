@@ -38,6 +38,32 @@ L’organisation est le tenant PostgreSQL et l’espace est un périmètre de co
 
 Préférer une connexion sans identifiant à une recherche de compte par e-mail qui risquerait de divulguer des inscriptions. Tester `webauthn-rs` dans `slook-auth`, indépendamment des rôles et du stockage SQL. Un seul RP par installation et une origine HTTPS configurée, sans sous-domaines implicites. Un flux serveur contient au plus un challenge, consommé même en cas d’échec ; ni état client signé ni bascule vers un mot de passe. Coût : recommencer après un redémarrage, départager les onglets concurrents, et valider sur navigateurs et clés physiques la prise en charge du flux découvrable. Pour plusieurs réplicas, établir une stratégie de consommation exclusive avant exposition. Voir le [contrat des passkeys](passkeys.md).
 
-## ADR-010 — Client web monopage TanStack
+## ADR-010 — Pièce jointe texte transactionnelle pour le pilote (proposé)
+
+Limiter le pilote à un document texte UTF-8 de 64 Kio par message. Garder les octets dans PostgreSQL sous RLS évite les objets orphelins et rend atomiques le rattachement, la suppression et la synchronisation. Coût : WAL et sauvegardes plus volumineux. Avant les fichiers binaires ou plus grands, prévoir stockage objet privé, chiffrement par organisation, quotas, quarantaine, analyse et purge. Ne pas généraliser cette solution aux médias.
+
+## ADR-011 — RustFS local et objets S3 privés (proposé)
+
+Le serveur signe les requêtes S3 avec `rusty-s3`, sans déléguer d’URL au navigateur. Les objets ont des clés opaques `v1/{org}/{uuid}`. La [migration 17](../backend/migrations/0017_objects.sql) réserve un emplacement sous RLS avant le PUT, puis vérifie à nouveau les droits pour rendre l’objet visible. Aucun appel réseau dans une transaction SQL. Un échec avant confirmation laisse une réservation invisible, récupérable après dix minutes. Le retrait logique est immédiat ; un nettoyage opportuniste tente jusqu’à huit suppressions à chaque dépôt ou retrait dans l’espace, avec reprise en cas d’échec. Sans activité, les objets peuvent persister : prévoir un worker de purge, des quotas par tenant et une politique de sauvegarde cohérente avant production. RustFS mono-nœud n’apporte pas de redondance.
+
+## ADR-012 — Clipstral facultatif, isolé du backend Rust (proposé)
+
+Utiliser [Clipstral](search.md) pour explorer la recherche de captures par texte. Le backend Rust conserve les décisions d’accès, la validation et la recherche PostgreSQL. Le processus d’inférence local, séparé pour isoler les dépendances PyTorch et le code spécifique du modèle, ne reçoit qu’une entrée à la fois, sans accès à S3 ni à PostgreSQL. Aucun téléchargement automatique de poids ni de contenu distant. Préférer une indexation explicite au traitement implicite d’un historique entier. Coût : mémoire, latence à froid et nécessité de contrôler chaque révision de code et de poids. Mesurer la qualité sur corpus synthétique bilingue avant toute activation par défaut.
+
+## ADR-013 — Rattrapage par état et présence en mémoire (proposé)
+
+Après une coupure, un appareil compare des positions (`last_seq` par conversation, révisions des ressources personnelles) au lieu de rejouer un journal d’événements. Une ligne par ressource suffit : stockage borné, aucune purge, aucun appareil trop en retard. Le curseur personnel s’appuie sur les numéros de transaction PostgreSQL. Écarter un compteur par personne, qui ferait s’attendre ou se bloquer mutuellement deux canaux notifiant les mêmes destinataires, et une séquence globale, qui perdrait les validations tardives. Coût : répétitions possibles, rythme global des transactions observable par les membres, et curseurs à invalider après une restauration logique. `410` couvre un numéro en avance sur la base ; **avant production**, ajouter une époque changée à chaque restauration.
+
+Présence et frappe restent en mémoire : les écrire produirait du WAL et un historique de surveillance sans valeur durable. Coût : une seule instance. Pour plusieurs réplicas, relayer ces signaux et les réveils par un canal commun (`LISTEN/NOTIFY` ou équivalent) ; le contrôle toutes les 15 secondes rattrape déjà les données durables.
+
+## ADR-014 — Contrat OpenAPI versionné et client généré (proposé)
+
+Maintenir [`openapi.json`](../backend/openapi.json) à la main et le vérifier, plutôt que le déduire d’annotations Rust. Les réponses sont assemblées en JSON par PostgreSQL : des annotations décriraient des types que le serveur n’utilise pas. Deux contrôles évitent la dérive : égalité exacte entre routes servies et routes décrites, puis validation des échanges réels dans Chrome. Coût : modifier le contrat avec chaque route, et une opération non parcourue par le test Chrome n’a que sa route vérifiée ; le test affiche leur liste. Le serveur n’expose pas ce fichier.
+
+Une enveloppe unique `{items, next}` et un format d’erreur unique évitent un traitement particulier par route. `code` ne dépend que du statut, sauf pour l’origine refusée : il ne révèle rien de plus. `403` distingue une réauthentification à demander d’une session perdue (`401`), ce qu’apprend seulement le détenteur d’une session valide. Rupture assumée avec les tableaux JSON et les corps d’erreur vides, avant tout client publié.
+
+Le [client TypeScript](../clients/typescript/README.md) reste un paquet séparé, sans interface ni stockage. Ses types générés sont versionnés et comparés en CI.
+
+## ADR-015 — Client web monopage TanStack (proposé)
 
 Un client React monopage (TanStack Router par fichiers, TanStack Query, Vite, Tailwind CSS v4), servi en fichiers statiques sur la même origine que l’API. Écarter un rendu serveur Node (TanStack Start, Next.js) : un second runtime serveur à exploiter et à sécuriser, alors qu’Axum porte déjà sessions et droits, et que la recherche n’a pas besoin d’indexation publique. La même origine garde des cookies de session stricts et un seul RP WebAuthn ([ADR-009](#adr-009--passkeys-découvrables-et-état-de-cérémonie-côté-serveur)). Le design system est repris de Sky et porté de Svelte vers React ; voir [la fiche](design-system.md). Coût : premier affichage après chargement du bundle, pas de rendu sans JavaScript. Réévaluer si des pages publiques ou des contraintes de performance mesurées l’exigent ; TanStack Start reste compatible avec les mêmes routes.

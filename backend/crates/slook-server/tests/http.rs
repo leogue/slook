@@ -43,6 +43,48 @@ async fn request(
     assert_eq!(res.headers()[header::CACHE_CONTROL], "no-store");
     res
 }
+async fn problem(res: Response) -> serde_json::Value {
+    assert_eq!(
+        res.headers()[header::CONTENT_TYPE],
+        "application/problem+json"
+    );
+    serde_json::from_slice(&to_bytes(res.into_body(), 1024).await.unwrap()).unwrap()
+}
+#[tokio::test]
+async fn uniform_errors_cover_framework_rejections_and_websocket_origin() {
+    let app = app();
+    for (method, path, body, status, code) in [
+        ("GET", "/missing", "", 404, "not_found"),
+        ("DELETE", "/v1/me", "", 405, "method_not_allowed"),
+        (
+            "POST",
+            "/v1/auth/register/start",
+            "{",
+            400,
+            "invalid_request",
+        ),
+        (
+            "POST",
+            "/v1/auth/register/start",
+            r#"{"x":1}"#,
+            422,
+            "invalid_content",
+        ),
+        ("GET", "/v1/me", "", 401, "unauthenticated"),
+    ] {
+        let res = request(&app, method, path, Some(ORIGIN), None, body).await;
+        assert_eq!(res.status().as_u16(), status, "{method} {path}");
+        assert_eq!(problem(res).await["code"], code);
+    }
+    let upgrade = Request::builder()
+        .uri("/v1/me")
+        .header(header::UPGRADE, "websocket")
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(upgrade).await.unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert_eq!(problem(res).await["code"], "origin_denied");
+}
 #[tokio::test]
 async fn deny_missing_and_wrong_origin_before_mutation() {
     let app = app();
@@ -93,7 +135,9 @@ async fn flow_cookie_is_secure_and_consumed_even_on_invalid_json() {
         )
         .await;
         assert_eq!(bad.status(), expected);
-        assert!(to_bytes(bad.into_body(), 1024).await.unwrap().is_empty());
+        let problem = problem(bad).await;
+        assert_eq!(problem["status"], expected.as_u16());
+        assert!(!problem.to_string().contains("malformed-secret"));
     }
 }
 #[tokio::test]

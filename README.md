@@ -2,14 +2,14 @@
 
 Plateforme de collaboration pour les équipes qui souhaitent quitter Slack sans perdre l’historique, les droits d’accès ni le contexte de leurs décisions.
 
-**État : initialisation.** Le monorepo contient un [workspace Rust](backend/README.md), un [client web](frontend/README.md) réduit pour l’instant à son design system, l’infrastructure de développement et les spécifications.
+**État : développement, sans déploiement de production.** Le monorepo contient un [workspace Rust](backend/README.md), un [client web](frontend/README.md), un [client TypeScript généré](clients/typescript/README.md), l’infrastructure de développement et les spécifications.
 
 - `slook-import inspect` analyse un export Slack public (ZIP ou dossier) en lecture seule et produit un rapport JSON agrégé.
 - `slook-domain` définit les règles d’accès des utilisateurs et de préparation des messages.
 - `slook-storage` vérifie l’accès aux espaces dans PostgreSQL.
 - `slook-auth` vérifie en mémoire l’enregistrement et l’authentification par [passkey](docs/passkeys.md), sans délivrer de session.
 
-- `slook-server` expose l’[API HTTP et WebSocket locale](docs/api.md) : passkeys, membres, canaux, directs, fils, réactions, non-lus et recherche. La [recherche hybride](docs/search.md) requiert des vecteurs fournis séparément. L’import en base n’est pas encore implémenté.
+- `slook-server` expose l’[API HTTP et WebSocket locale](docs/api.md) : passkeys, membres, canaux, directs, fils, réactions, non-lus et recherche. Le développement local utilise RustFS pour les fichiers S3 privés. La [recherche hybride](docs/search.md) propose un encodeur Clipstral facultatif pour le texte et les images. Un ZIP Slack compatible peut être [préparé puis publié](docs/migration/contract.md) en canaux privés dans une organisation vide, avec texte et fils uniquement.
 
 ## Démarrage avec Docker Compose
 

@@ -124,6 +124,13 @@ async fn check_read(
     );
 }
 
+async fn schema_violations(db: &PgPool) -> Vec<String> {
+    sqlx::query_scalar(include_str!("support/schema.sql"))
+        .fetch_all(db)
+        .await
+        .unwrap()
+}
+
 async fn assert_cleared(app: &PgPool, pid: i32) {
     let cleared: (i32, i64, i64) = sqlx::query_as(
         "SELECT pg_backend_pid(), (SELECT count(*) FROM slook.workspace),
@@ -144,6 +151,7 @@ async fn fresh_install_and_human_access() {
     migrator.run(&owner).await.unwrap();
     seed(&owner).await;
     let app = pool("slook_fresh", false).await;
+    assert_eq!(schema_violations(&app).await, Vec::<String>::new());
     let safe: bool = sqlx::query_scalar(
         "SELECT NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole
          AND NOT pg_has_role(current_user,'slook_migrator','MEMBER')
@@ -264,7 +272,7 @@ async fn fresh_install_and_human_access() {
 async fn upgrade_preserves_accounts_and_restrictive_policies_survive_extra_grants() {
     let owner = pool("slook_upgrade", true).await;
     let migrator = migrations().await;
-    migrator.run_to(9, &owner).await.unwrap();
+    migrator.run_to(24, &owner).await.unwrap();
     sqlx::query("INSERT INTO identity.account(id,state) VALUES ($1,'active')")
         .bind(key(9))
         .execute(&owner)
@@ -278,6 +286,7 @@ async fn upgrade_preserves_accounts_and_restrictive_policies_survive_extra_grant
     assert_eq!(retained, key(9));
     seed(&owner).await;
     let app = pool("slook_upgrade", false).await;
+    assert_eq!(schema_violations(&app).await, Vec::<String>::new());
     // Only on this disposable database: grant writes and an overly permissive
     // policy so a denial cannot be a false positive caused by absent privileges.
     sqlx::raw_sql(
@@ -287,6 +296,7 @@ async fn upgrade_preserves_accounts_and_restrictive_policies_survive_extra_grant
     .execute(&owner)
     .await
     .unwrap();
+    assert_eq!(schema_violations(&app).await, ["table: workspace"]);
     let no_context = sqlx::query("INSERT INTO slook.workspace VALUES ($1,$2,'no')")
         .bind(A)
         .bind(key(10))

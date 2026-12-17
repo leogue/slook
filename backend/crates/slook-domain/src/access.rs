@@ -7,6 +7,7 @@ pub enum OrganizationRole {
     Owner,
     Admin,
     Member,
+    Guest,
 }
 
 /// Inactive projections deliberately carry no usable login binding.
@@ -60,6 +61,7 @@ pub struct Conversation {
     pub key: ConversationKey,
     pub kind: ConversationKind,
     pub publication: Publication,
+    pub posting: crate::channel::Posting,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +79,8 @@ pub struct HumanAccess {
     pub principal: Principal,
     pub workspace: Option<Membership<WorkspaceKey>>,
     pub conversation: Option<Membership<ConversationKey>>,
+    /// Owner, manager or group publisher. This does not authorize administration.
+    pub publication_grant: Option<Membership<ConversationKey>>,
 }
 
 impl HumanAccess {
@@ -105,15 +109,30 @@ impl HumanAccess {
     pub fn can_read(&self, conversation: &Conversation) -> bool {
         conversation.publication != Publication::Staged
             && self.belongs_to(conversation.key.workspace)
-            && (conversation.kind == ConversationKind::PublicChannel
-                || self.participates_in(conversation.key))
+            && if matches!(
+                self.principal.state,
+                PrincipalState::Human {
+                    role: OrganizationRole::Guest,
+                    ..
+                }
+            ) {
+                matches!(
+                    conversation.kind,
+                    ConversationKind::PublicChannel | ConversationKind::PrivateChannel
+                ) && self.participates_in(conversation.key)
+            } else {
+                conversation.kind == ConversationKind::PublicChannel
+                    || self.participates_in(conversation.key)
+            }
     }
 
     /// Only the domain posting operation can derive the author of a live message.
     pub(crate) fn author_for(&self, conversation: &Conversation) -> Option<PrincipalKey> {
         (conversation.publication == Publication::Published
             && self.can_read(conversation)
-            && self.participates_in(conversation.key))
-        .then_some(self.principal.key)
+            && self.participates_in(conversation.key)
+            && (conversation.posting == crate::channel::Posting::Participants
+                || self.publication_grant == self.conversation))
+            .then_some(self.principal.key)
     }
 }

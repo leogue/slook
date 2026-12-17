@@ -15,6 +15,8 @@ type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Denied,
+    /// The session is valid but its passkey ceremony is older than five minutes.
+    Reauthenticate,
     LastKey,
     Unavailable,
 }
@@ -107,7 +109,18 @@ impl IdentityStore {
             WHERE s.digest=$1 AND s.account_id=$2 AND k.rp_id=$3 AND k.revoked_at IS NULL AND s.revoked_at IS NULL
             AND s.issued_at > clock_timestamp()-interval '5 minutes' AND s.expires_at > clock_timestamp() FOR UPDATE OF s")
             .bind(digest).bind(row.0).bind(self.verifier.rp_id()).fetch_optional(&mut **tx).await?;
-        valid.ok_or(Error::Denied)?;
+        if valid.is_none() {
+            let usable = sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM identity.session s
+                JOIN identity.passkey k ON k.id=s.passkey_id AND k.account_id=s.account_id
+                WHERE s.digest=$1 AND s.account_id=$2 AND k.rp_id=$3 AND k.revoked_at IS NULL AND s.revoked_at IS NULL
+                AND s.expires_at > clock_timestamp() AND s.last_used_at > clock_timestamp()-interval '30 minutes')")
+                .bind(digest).bind(row.0).bind(self.verifier.rp_id()).fetch_one(&mut **tx).await?;
+            return Err(if usable {
+                Error::Reauthenticate
+            } else {
+                Error::Denied
+            });
+        }
         Ok(row)
     }
 
@@ -253,6 +266,49 @@ impl IdentityStore {
             AND s.expires_at>clock_timestamp() AND s.last_used_at>clock_timestamp()-interval '30 minutes' RETURNING s.account_id")
             .bind(token.digest()).bind(self.verifier.rp_id()).fetch_optional(&self.pool).await?.ok_or(Error::Denied)?;
         account.try_into().map_err(|_| Error::Unavailable)
+    }
+
+    pub async fn active_sessions(&self, token: &Token) -> Result<Vec<serde_json::Value>> {
+        let mut tx = self.pool.begin().await?;
+        let proof = token.digest();
+        let (account, _) = self.fresh_account(&mut tx, &proof).await?;
+        let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',s.management_id,'current',s.digest=$2,'passkey_id',s.passkey_id,
+            'issued_at',s.issued_at,'last_used_at',s.last_used_at,'expires_at',s.expires_at)
+            FROM identity.session s JOIN identity.passkey k ON k.id=s.passkey_id AND k.account_id=s.account_id
+            WHERE s.account_id=$1 AND k.rp_id=$3 AND k.revoked_at IS NULL AND s.revoked_at IS NULL
+            AND s.expires_at>clock_timestamp() AND s.last_used_at>clock_timestamp()-interval '30 minutes'
+            ORDER BY (s.digest=$2) DESC,s.last_used_at DESC,s.management_id LIMIT 100")
+            .bind(account).bind(proof).bind(self.verifier.rp_id()).fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(rows)
+    }
+    pub async fn revoke_session(&self, token: &Token, target: Uuid) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        let proof = token.digest();
+        let (account, _) = self.fresh_account(&mut tx, &proof).await?;
+        let updated=sqlx::query("UPDATE identity.session s SET revoked_at=clock_timestamp() FROM identity.passkey k
+            WHERE s.management_id=$1 AND s.account_id=$2 AND s.digest<>$3 AND k.rp_id=$4 AND k.id=s.passkey_id
+            AND k.revoked_at IS NULL AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
+            AND s.last_used_at>clock_timestamp()-interval '30 minutes'")
+            .bind(target).bind(account).bind(proof).bind(self.verifier.rp_id()).execute(&mut *tx).await?;
+        if updated.rows_affected() != 1 {
+            return Err(Error::Denied);
+        }
+        event(&mut tx, account, "session_revoked").await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    pub async fn recent_events(&self, token: &Token) -> Result<Vec<serde_json::Value>> {
+        let mut tx = self.pool.begin().await?;
+        let proof = token.digest();
+        self.fresh_account(&mut tx, &proof).await?;
+        let events = sqlx::query_scalar("SELECT * FROM identity.recent_events($1,$2)")
+            .bind(proof)
+            .bind(self.verifier.rp_id())
+            .fetch_all(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(events)
     }
 
     pub async fn list_keys(&self, token: &Token) -> Result<Vec<Uuid>> {

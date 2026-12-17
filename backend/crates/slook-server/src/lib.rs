@@ -1,10 +1,12 @@
 //! Same-origin HTTP adapter. TLS must terminate at the trusted ingress.
+pub mod clipstral;
 mod flows;
 mod live;
 mod messaging;
+pub mod objects;
+mod reply;
 use axum::{
     Json, Router,
-    body::Body,
     extract::{DefaultBodyLimit, Path, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
@@ -12,6 +14,7 @@ use axum::{
     routing::{delete, get, post},
 };
 use flows::{Flows, Pending};
+use reply::{every, problem};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use slook_auth::{PasskeyVerifier, PublicKeyCredential, RegisterPublicKeyCredential};
@@ -33,9 +36,21 @@ struct App {
     data: PgPool,
     flows: Flows,
     live: live::Hub,
+    objects: Option<Arc<objects::Objects>>,
+    encoder: Option<Arc<clipstral::Encoder>>,
 }
 
 pub fn router(origin: &str, identity: PgPool, data: PgPool) -> Result<Router, slook_auth::Error> {
+    router_with_objects(origin, identity, data, None, None)
+}
+
+pub fn router_with_objects(
+    origin: &str,
+    identity: PgPool,
+    data: PgPool,
+    objects: Option<objects::Objects>,
+    encoder: Option<clipstral::Encoder>,
+) -> Result<Router, slook_auth::Error> {
     let verifier = PasskeyVerifier::new(origin)?;
     let app = App {
         origin: origin.into(),
@@ -43,6 +58,8 @@ pub fn router(origin: &str, identity: PgPool, data: PgPool) -> Result<Router, sl
         data,
         flows: Flows::default(),
         live: live::Hub::new(),
+        objects: objects.map(Arc::new),
+        encoder: encoder.map(Arc::new),
     };
     Ok(Router::new()
         .route(
@@ -61,6 +78,9 @@ pub fn router(origin: &str, identity: PgPool, data: PgPool) -> Result<Router, sl
             "/v1/organizations/{org}/workspaces",
             messaging::workspaces(),
         )
+        .route("/v1/me/sessions", get(active_sessions))
+        .route("/v1/me/sessions/{id}", delete(revoke_session))
+        .route("/v1/me/security-events", get(security_events))
         .route("/v1/me/passkeys", get(keys))
         .route("/v1/me/passkeys/{id}", delete(revoke))
         .route(
@@ -69,7 +89,7 @@ pub fn router(origin: &str, identity: PgPool, data: PgPool) -> Result<Router, sl
         )
         .nest(
             "/v1/organizations/{org}/workspaces/{workspace}",
-            messaging::routes(),
+            messaging::routes(&app),
         )
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
@@ -79,19 +99,18 @@ pub fn router(origin: &str, identity: PgPool, data: PgPool) -> Result<Router, sl
 async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
     let mut origin = req.headers().get_all(header::ORIGIN).iter();
     let allowed = match origin.next() {
-        None => req.method().is_safe(),
+        // A browser always sends Origin when it opens a WebSocket.
+        None => req.method().is_safe() && !req.headers().contains_key(header::UPGRADE),
         Some(value) => value.as_bytes() == app.origin.as_bytes() && origin.next().is_none(),
     };
     let mut res = if allowed {
         next.run(req).await
     } else {
-        StatusCode::FORBIDDEN.into_response()
+        problem(StatusCode::FORBIDDEN, "origin_denied")
     };
     // Never reflect malformed credential fields or internal database diagnostics.
-    if res.status().is_client_error() || res.status().is_server_error() {
-        *res.body_mut() = Body::empty();
-        res.headers_mut().remove(header::CONTENT_LENGTH);
-        res.headers_mut().remove(header::CONTENT_TYPE);
+    if allowed && (res.status().is_client_error() || res.status().is_server_error()) {
+        res = reply::uniform(res);
     }
     let headers = res.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -109,6 +128,7 @@ async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
 fn status(error: Error) -> StatusCode {
     match error {
         Error::Denied => StatusCode::UNAUTHORIZED,
+        Error::Reauthenticate => StatusCode::FORBIDDEN,
         Error::LastKey => StatusCode::CONFLICT,
         Error::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
@@ -272,13 +292,40 @@ async fn me(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
     let id = Uuid::from(account(&app, &headers).await?);
     Ok(Json(json!({"account_id":id})))
 }
+async fn active_sessions(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
+    Ok(every(
+        app.identity
+            .active_sessions(&session(&headers)?)
+            .await
+            .map_err(status)?,
+    ))
+}
+async fn revoke_session(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Api<StatusCode> {
+    app.identity
+        .revoke_session(&session(&headers)?, id)
+        .await
+        .map_err(status)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn security_events(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
+    Ok(every(
+        app.identity
+            .recent_events(&session(&headers)?)
+            .await
+            .map_err(status)?,
+    ))
+}
 async fn keys(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
     let ids = app
         .identity
         .list_keys(&session(&headers)?)
         .await
         .map_err(status)?;
-    Ok(Json(json!({"ids":ids})))
+    Ok(every(ids.iter().map(|id| json!({"id":id})).collect()))
 }
 async fn revoke(
     State(app): State<App>,

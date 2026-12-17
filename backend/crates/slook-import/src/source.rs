@@ -1,5 +1,5 @@
 //! Bounded, read-only traversal for a Slack directory or ZIP on Unix.
-mod archive;
+pub(crate) mod archive;
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags};
 use std::{
     collections::HashSet,
@@ -10,6 +10,7 @@ use std::{
 };
 use unicode_normalization::UnicodeNormalization;
 
+#[derive(Debug)]
 pub enum Error {
     Io,
     Invalid(&'static str),

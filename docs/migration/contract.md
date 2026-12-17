@@ -29,6 +29,18 @@ Disponible : `slook-import inspect --source <dossier-ou-zip> [--format json]` ([
 - Limites initiales de la CLI Unix : 20 000 entrées, un niveau de sous-dossiers, 16 Mio par fichier lu, 512 Mio cumulés, 500 000 enregistrements (index compris), 1 Mio par élément, limite de récursion de `serde_json` et délai coopératif de 120 s. Un fichier borné est chargé à la fois, puis les objets sont décodés individuellement. Les identifiants sont conservés pour les rapprochements ; les timestamps sont libérés après chaque canal.
 - Sont refusés les liens rencontrés dans le dossier, fichiers spéciaux et collisions entre noms normalisés NFC et mis en minuscules. Fournir un chemin source de confiance vers un dossier local immuable. Le délai ne peut pas interrompre un appel disque bloqué.
 
+## Préparation privée v1
+
+L’[API](../api.md) accepte un sous-ensemble plus strict que l’inspecteur. Un ZIP de 8 Mio maximum, 16 Mio décompressés, 20 000 enregistrements et 8 Mio de plan JSON. Une préparation à la fois par processus, réception limitée à 30 secondes. Un seul lot par espace vide, dans une transaction. Pas encore de reprise partielle. L’empreinte porte sur l’équipe déclarée par le propriétaire et le plan normalisé, **pas** sur les octets du ZIP ; elle ne prouve pas l’origine.
+
+`users.json` et `channels.json` sont nécessaires. Refus des index privés, du manifeste non vérifiable, des canaux déclarés partagés ou privés, des auteurs inconnus, des racines manquantes et des modifications ou suppressions système. Les timestamps `10 chiffres.6 chiffres` restent des chaînes. Les événements administratifs pris en charge sont comptés mais pas convertis. Seuls les identifiants, indicateurs de bot, noms de canaux, textes de repli et relations de fils sont préparés. Profils, membres, blocs, réactions et fichiers ne sont pas repris. Ce n’est pas une migration exhaustive. Les textes et identifiants conservés restent confidentiels ; supprimer explicitement les lots abandonnés.
+
+## Publication initiale v1
+
+Après [confirmation explicite](../api.md), une transaction verrouille l’organisation, vérifie le propriétaire, le lot, l’équipe, l’empreinte et l’absence de toute conversation dans l’organisation. Les canaux deviennent privés, avec un seul participant initial. Ne partager l’historique qu’après validation des droits des destinataires. Les profils historiques restent sans compte ni adhésion. Le pilote crée les fils, ordonne les messages selon `ts` à la microseconde et initialise le curseur du propriétaire en fin d’historique. Aucun événement de livraison n’est émis. Le journal de synchronisation reste consultable avec les droits courants.
+
+La publication consomme le lot et conserve un reçu permettant de rejouer la même confirmation sans doublon. Une seule publication est possible par organisation. Pas de rapprochement ultérieur des profils ni de conservation des références `bot_id` et `app_id` après publication. Les enrichissements, modifications incrémentales et règles de conflit ci-dessous restent une cible.
+
 ### Cible au-delà de cette version
 
 ## Traitement des entrées

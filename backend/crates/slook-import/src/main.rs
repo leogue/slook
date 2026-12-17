@@ -1,5 +1,4 @@
-mod inspect;
-mod source;
+use slook_import::{Error, Report, inspect};
 
 use std::{
     env,
@@ -37,10 +36,10 @@ fn main() -> ExitCode {
                 eprintln!("{USAGE}");
                 return ExitCode::from(2);
             };
-            let report = match inspect::inspect(&path) {
+            let report = match inspect(&path) {
                 Ok(report) => report,
-                Err(source::Error::Invalid(code)) => inspect::Report::incomplete(code),
-                Err(source::Error::Io) => {
+                Err(Error::Invalid(code)) => Report::incomplete(code),
+                Err(Error::Io) => {
                     eprintln!("SOURCE_IO_ERROR");
                     return ExitCode::FAILURE;
                 }

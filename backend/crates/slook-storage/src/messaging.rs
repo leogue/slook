@@ -1,7 +1,17 @@
 //! Workspace-scoped conversations. Only the authenticated account crosses the API boundary.
+mod attachments;
+mod channels;
+pub mod files;
+pub mod groups;
+mod imports;
 mod members;
 mod missions;
+mod projections;
+pub mod sync;
+pub mod team;
+pub mod tools;
 use super::begin_scope;
+pub use projections::PdfPage;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use slook_domain::{
@@ -21,6 +31,7 @@ pub enum Error {
     Invalid,
     Conflict,
     Stale,
+    Expired,
     Unavailable,
 }
 pub type Result<T> = std::result::Result<T, Error>;
@@ -40,6 +51,13 @@ impl From<sqlx::Error> for Error {
     }
 }
 
+/// Exclusive bound. `Before` returns the newest messages first.
+#[derive(Debug, Clone, Copy)]
+pub enum Position {
+    After(i64),
+    Before(i64),
+}
+
 /// The HTTP layer supplies typed targets, never a principal, membership or author.
 pub struct Workspace<'a> {
     pool: &'a PgPool,
@@ -49,6 +67,9 @@ pub struct Workspace<'a> {
 impl<'a> Workspace<'a> {
     pub fn new(pool: &'a PgPool, account: AccountId, key: WorkspaceKey) -> Self {
         Self { pool, account, key }
+    }
+    pub fn account(&self) -> AccountId {
+        self.account
     }
     fn org(&self) -> Uuid {
         self.key.org.into()
@@ -79,6 +100,13 @@ impl<'a> Workspace<'a> {
         Ok(read)
     }
 
+    pub async fn check_access(&self) -> Result<()> {
+        super::workspace_name(self.pool, self.account, self.key)
+            .await?
+            .ok_or(Error::Invisible)?;
+        Ok(())
+    }
+
     pub async fn search(
         &self,
         query: &str,
@@ -96,7 +124,11 @@ impl<'a> Workspace<'a> {
                 || !model
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-                || vector.len() != 384
+                || if model.starts_with("clipstral-") {
+                    !projections::valid(model, vector)
+                } else {
+                    vector.len() != 384
+                }
                 || !vector.iter().all(|x| x.is_finite() && x.abs() <= 1.0)
                 || !vector.iter().any(|x| x.abs() > 1e-10))
         {
@@ -119,7 +151,69 @@ impl<'a> Workspace<'a> {
         Ok(rows)
     }
 
+    pub async fn inbox(&self, before: Option<Uuid>) -> Result<Vec<Value>> {
+        let mut tx = self.transaction().await?;
+        let items=sqlx::query_scalar("SELECT jsonb_build_object('channel_id',i.conversation_id,'message_id',i.message_id,
+            'thread_id',m.thread_id,'reason',i.reason,'seq',m.seq,'created_at',m.created_at)
+            FROM slook.inbox i JOIN slook.conversation c ON (c.org_id,c.id)=(i.org_id,i.conversation_id)
+            JOIN slook.message m ON (m.org_id,m.conversation_id,m.id)=(i.org_id,i.conversation_id,i.message_id)
+            JOIN slook.principal u ON (u.org_id,u.id)=(i.org_id,i.principal_id)
+            WHERE i.org_id=$1 AND c.workspace_id=$2 AND u.account_id=$3 AND ($4::uuid IS NULL OR i.message_id<$4)
+            ORDER BY i.message_id DESC LIMIT 50")
+            .bind(self.org()).bind(self.id()).bind(Uuid::from(self.account)).bind(before).fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(items)
+    }
+
+    /// Export only a current participant's visible history, never account or membership records.
+    pub async fn export_page(
+        &self,
+        channel: Uuid,
+        after: i64,
+        snapshot: Option<i64>,
+    ) -> Result<Vec<Value>> {
+        if after < 0 || (after > 0 && snapshot.is_none()) || snapshot.is_some_and(|s| s < after) {
+            return Err(Error::Invalid);
+        }
+        let mut tx = self.transaction().await?;
+        let (head, header, mut records) =
+            sqlx::query_as::<_, (i64, Value, Value)>(include_str!("messaging/export.sql"))
+                .bind(self.org())
+                .bind(self.id())
+                .bind(channel)
+                .bind(after)
+                .bind(snapshot)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(Error::Invisible)?;
+        tx.commit().await?;
+        if snapshot.is_some_and(|s| s != head) {
+            return Err(Error::Stale);
+        }
+        let items = records.as_array_mut().ok_or(Error::Unavailable)?;
+        let more = items.len() > 25;
+        items.truncate(25);
+        let next = if more {
+            items.last().and_then(|item| item["seq"].as_i64())
+        } else {
+            None
+        };
+        let mut page = vec![header];
+        page.append(items);
+        page.push(serde_json::json!({"type":"page_end","next_after":next,"snapshot":head}));
+        Ok(page)
+    }
+
     pub async fn channels(&self) -> Result<Vec<Value>> {
+        self.channel_rows(None).await
+    }
+    pub async fn channel(&self, id: Uuid) -> Result<Value> {
+        self.channel_rows(Some(id))
+            .await?
+            .pop()
+            .ok_or(Error::Invisible)
+    }
+    async fn channel_rows(&self, id: Option<Uuid>) -> Result<Vec<Value>> {
         let mut tx = self.transaction().await?;
         let visible = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT FROM slook.workspace WHERE org_id=$1 AND id=$2)",
@@ -132,20 +226,27 @@ impl<'a> Workspace<'a> {
             return Err(Error::Invisible);
         }
         let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',c.id,'title',c.title,'kind',c.kind,'archived',c.archived,'direct_members',c.direct_members,
+            'topic',c.topic,'description',c.description,'settings_version',c.settings_version,'posting',c.posting,
+            'role',CASE WHEN c.kind IN ('public_channel','private_channel') AND p.principal_id IS NOT NULL THEN
+                CASE WHEN c.creator_id=p.principal_id THEN 'owner' WHEN p.manager THEN 'manager' ELSE 'participant' END END,
+            'favorite',p.favorite,'section',p.section,'alerts',p.alerts,'can_post',p.principal_id IS NOT NULL AND NOT c.archived
+                AND (c.posting='participants' OR p.manager OR c.creator_id=p.principal_id OR slook.group_right(c.org_id,c.id,p.principal_id,false)),
+            'can_moderate',p.principal_id IS NOT NULL AND NOT c.archived AND c.kind IN ('public_channel','private_channel')
+                AND (p.manager OR c.creator_id=p.principal_id OR slook.group_right(c.org_id,c.id,p.principal_id,true)),
             'joined',p.principal_id IS NOT NULL,'read_seq',p.read_seq,'muted',p.muted,'last_seq',c.last_seq,
             'unread',CASE WHEN p.principal_id IS NOT NULL THEN (SELECT count(*) FROM slook.message m
               WHERE m.org_id=c.org_id AND m.conversation_id=c.id AND m.seq>p.read_seq
               AND m.author_id<>p.principal_id AND m.body IS NOT NULL) END)
             FROM slook.conversation c LEFT JOIN slook.participant p ON (p.org_id,p.conversation_id)=(c.org_id,c.id)
-            WHERE c.org_id=$1 AND c.workspace_id=$2 ORDER BY c.id")
-            .bind(self.org()).bind(self.id()).fetch_all(&mut *tx).await?;
+            WHERE c.org_id=$1 AND c.workspace_id=$2 AND ($3::uuid IS NULL OR c.id=$3) ORDER BY c.id")
+            .bind(self.org()).bind(self.id()).bind(id).fetch_all(&mut *tx).await?;
         tx.commit().await?;
         Ok(rows)
     }
 
     pub async fn create(&self, title: &str, private: bool) -> Result<Uuid> {
         let name = title.trim();
-        if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+        if !slook_domain::channel::valid_title(name) {
             return Err(Error::Invalid);
         }
         let id = Uuid::now_v7();
@@ -175,11 +276,12 @@ impl<'a> Workspace<'a> {
         id: Uuid,
     ) -> Result<(Conversation, HumanAccess)> {
         // Each joined relation is also independently restricted by RLS.
-        let (kind, archived, actor, role, joined) =
-            sqlx::query_as::<_, (String, bool, Uuid, String, bool)>(
-                "SELECT c.kind,c.archived,p.id,p.org_role, EXISTS(SELECT FROM slook.participant x
-                WHERE (x.org_id,x.conversation_id,x.principal_id)=(c.org_id,c.id,p.id))
+        let (kind, archived, actor, role, joined, posting, grant) =
+            sqlx::query_as::<_, (String, bool, Uuid, String, bool, String, bool)>(
+                "SELECT c.kind,c.archived,p.id,CASE WHEN p.guest THEN 'guest' ELSE p.org_role END,x.principal_id IS NOT NULL,c.posting,
+                coalesce(x.manager OR c.creator_id=x.principal_id OR slook.group_right(c.org_id,c.id,x.principal_id,false),false)
              FROM slook.conversation c JOIN slook.principal p ON p.org_id=c.org_id
+             LEFT JOIN slook.participant x ON (x.org_id,x.conversation_id,x.principal_id)=(c.org_id,c.id,p.id)
              WHERE c.org_id=$1 AND c.workspace_id=$2 AND c.id=$3 AND p.account_id=$4",
             )
             .bind(self.org())
@@ -199,6 +301,7 @@ impl<'a> Workspace<'a> {
         };
         let role = match role.as_str() {
             "member" => OrganizationRole::Member,
+            "guest" => OrganizationRole::Guest,
             "admin" => OrganizationRole::Admin,
             "owner" => OrganizationRole::Owner,
             _ => return Err(Error::Invisible),
@@ -213,6 +316,11 @@ impl<'a> Workspace<'a> {
         let channel = Conversation {
             key,
             kind,
+            posting: match posting.as_str() {
+                "participants" => slook_domain::channel::Posting::Participants,
+                "managers" => slook_domain::channel::Posting::Managers,
+                _ => return Err(Error::Invisible),
+            },
             publication: if archived {
                 Publication::Archived
             } else {
@@ -234,6 +342,10 @@ impl<'a> Workspace<'a> {
                 principal,
                 resource: self.key,
             }),
+            publication_grant: grant.then_some(Membership {
+                principal,
+                resource: key,
+            }),
             conversation: joined.then_some(Membership {
                 principal,
                 resource: key,
@@ -252,9 +364,22 @@ impl<'a> Workspace<'a> {
         thread: Option<Uuid>,
         text: String,
     ) -> Result<Uuid> {
+        self.publish(channel, client_key, thread, text, tools::Extras::default())
+            .await
+    }
+
+    pub async fn publish(
+        &self,
+        channel: Uuid,
+        client_key: Uuid,
+        thread: Option<Uuid>,
+        text: String,
+        mut extras: tools::Extras,
+    ) -> Result<Uuid> {
         let mut tx = self.transaction().await?;
         let (conversation, access) = self.conversation(&mut tx, channel).await?;
         let mut hash = Sha256::new();
+        extras.fingerprint(&mut hash)?;
         let destination = if let Some(id) = thread {
             let saved = sqlx::query_scalar::<_, Uuid>(
                 "SELECT id FROM slook.thread WHERE org_id=$1 AND conversation_id=$2 AND id=$3",
@@ -286,18 +411,26 @@ impl<'a> Workspace<'a> {
                 _ => Error::Invalid,
             })?;
         hash.update(post.text().as_bytes());
-        let id = sqlx::query_scalar("SELECT slook.publish($1,$2,$3,$4,$5,$6,$7,$8,$9)")
-            .bind(self.org())
-            .bind(self.id())
-            .bind(channel)
-            .bind(Uuid::from(post.thread().id))
-            .bind(post.starts_thread())
-            .bind(Uuid::from(post.id()))
-            .bind(client_key)
-            .bind(hash.finalize().to_vec())
-            .bind(post.text())
-            .fetch_one(&mut *tx)
-            .await?;
+        let id = sqlx::query_scalar(
+            "SELECT slook.publish_group($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+        )
+        .bind(self.org())
+        .bind(self.id())
+        .bind(channel)
+        .bind(Uuid::from(post.thread().id))
+        .bind(post.starts_thread())
+        .bind(Uuid::from(post.id()))
+        .bind(client_key)
+        .bind(hash.finalize().to_vec())
+        .bind(post.text())
+        .bind(extras.reference.map(|r| r.kind()))
+        .bind(extras.reference.map(|r| r.message))
+        .bind(extras.reference.map(|r| r.version))
+        .bind(extras.mentions)
+        .bind(extras.mention_channel)
+        .bind(extras.mention_group_id)
+        .fetch_one(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(id)
     }
@@ -375,19 +508,47 @@ impl<'a> Workspace<'a> {
         thread: Option<Uuid>,
         query: Option<&str>,
     ) -> Result<Vec<Value>> {
-        if after < 0
+        self.history(channel, Position::After(after), thread, query)
+            .await
+    }
+
+    pub async fn history(
+        &self,
+        channel: Uuid,
+        position: Position,
+        thread: Option<Uuid>,
+        query: Option<&str>,
+    ) -> Result<Vec<Value>> {
+        // Two static statements: each direction keeps its index order.
+        macro_rules! select {
+            ($order:literal) => {
+                concat!("SELECT jsonb_build_object('id',id,'thread_id',thread_id,'author_id',author_id,
+            'text',body,'version',version,'seq',seq,'created_at',created_at,'reactions',slook.reactions(org_id,conversation_id,id),
+            'attachment',slook.document(org_id,conversation_id,id),'file',slook.file_info(org_id,conversation_id,id)) || slook.message_tools(org_id,conversation_id,id)
+            FROM slook.message WHERE org_id=$1 AND conversation_id=$2
+            AND ($4::uuid IS NULL OR thread_id=$4)
+            AND ($5::text IS NULL OR search_vector @@ plainto_tsquery('simple',$5)) AND ", $order, " LIMIT 100")
+            };
+        }
+        let (seq, statement) = match position {
+            Position::After(seq) => (seq, select!("seq>$3 ORDER BY seq")),
+            Position::Before(seq) => (seq, select!("seq<$3 ORDER BY seq DESC")),
+        };
+        if seq < 0
             || query.is_some_and(|s| s.trim().is_empty() || s.len() > 256 || s.contains('\0'))
         {
             return Err(Error::Invalid);
         }
         let mut tx = self.transaction().await?;
         self.conversation(&mut tx, channel).await?;
-        let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'thread_id',thread_id,'author_id',author_id,
-            'text',body,'version',version,'seq',seq,'created_at',created_at,'reactions',slook.reactions(org_id,conversation_id,id))
-            FROM slook.message WHERE org_id=$1 AND conversation_id=$2 AND seq>$3
-            AND ($4::uuid IS NULL OR thread_id=$4)
-            AND ($5::text IS NULL OR search_vector @@ plainto_tsquery('simple',$5)) ORDER BY seq LIMIT 100")
-            .bind(self.org()).bind(channel).bind(after).bind(thread).bind(query).fetch_all(&mut *tx).await?;
+        let rows = sqlx::query_scalar(statement)
+            .bind(self.org())
+            .bind(channel)
+            .bind(seq)
+            .bind(thread)
+            .bind(query)
+            .fetch_all(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(rows)
     }
@@ -400,7 +561,7 @@ impl<'a> Workspace<'a> {
         self.conversation(&mut tx, channel).await?;
         let rows=sqlx::query_scalar("SELECT jsonb_build_object('seq',h.seq,'kind',h.kind,'message_id',h.message_id,
             'version',h.version,'current_version',m.version,'text',m.body,'thread_id',m.thread_id,'author_id',m.author_id,
-            'reactions',slook.reactions(m.org_id,m.conversation_id,m.id))
+            'reactions',slook.reactions(m.org_id,m.conversation_id,m.id),'attachment',slook.document(m.org_id,m.conversation_id,m.id),'file',slook.file_info(m.org_id,m.conversation_id,m.id)) || slook.message_tools(m.org_id,m.conversation_id,m.id)
             FROM slook.change_log h JOIN slook.message m ON (m.org_id,m.conversation_id,m.id)=(h.org_id,h.conversation_id,h.message_id)
             WHERE h.org_id=$1 AND h.conversation_id=$2 AND h.seq>$3 ORDER BY h.seq LIMIT 100")
             .bind(self.org()).bind(channel).bind(after).fetch_all(&mut *tx).await?;

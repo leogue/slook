@@ -19,6 +19,39 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use url::Url;
 
 const ORIGIN: &str = "https://login.example.com";
+
+async fn invited_passkey(
+    store: &IdentityStore,
+    admin: &slook_storage::messaging::Workspace<'_>,
+    app: &sqlx::PgPool,
+    key: slook_domain::ids::WorkspaceKey,
+) {
+    let (principal, code) = admin.invite("New guest", true).await.unwrap();
+    assert!(store.authenticate(&code).await.is_err());
+    let (options, pending) = store
+        .start_enrollment(Authorization::FirstKey(&code))
+        .await
+        .unwrap();
+    let mut guest = device();
+    store
+        .finish_enrollment(pending, &register(&mut guest, options).await)
+        .await
+        .unwrap();
+    assert!(
+        store
+            .start_enrollment(Authorization::FirstKey(&code))
+            .await
+            .is_err()
+    );
+    let token = login(store, &mut guest, None).await.unwrap();
+    let account = store.authenticate(&token).await.unwrap();
+    let invited = slook_storage::messaging::Workspace::new(app, account, key);
+    assert!(invited.members().await.is_err());
+    admin.approve(principal, account.into()).await.unwrap();
+    assert_eq!(invited.members().await.unwrap().len(), 1);
+    admin.revoke(principal).await.unwrap();
+    assert!(invited.members().await.is_err());
+}
 struct User;
 #[async_trait::async_trait]
 impl UserValidationMethod for User {
@@ -221,6 +254,7 @@ async fn registration_login_rotation_and_revocation() {
     assert!(admin.share_workspace(destination, principal).await.is_err());
     assert!(member.members().await.is_err());
     assert_eq!(store.authenticate(&guest_token).await, Ok(guest_id));
+    Box::pin(invited_passkey(&store, &admin, &app, key)).await;
     let rotated = login(&store, &mut device_a, Some(&session)).await.unwrap();
     assert_eq!(store.authenticate(&session).await, Err(Error::Denied));
     assert_eq!(
@@ -236,6 +270,36 @@ async fn registration_login_rotation_and_revocation() {
         .await
         .unwrap();
     let session_b = login(&store, &mut device_b, None).await.unwrap();
+    let temporary = login(&store, &mut device_b, None).await.unwrap();
+    let sessions = store.active_sessions(&temporary).await.unwrap();
+    assert_eq!(sessions.len(), 3);
+    assert_eq!(sessions[0]["current"], true);
+    assert!(sessions[0].get("digest").is_none());
+    let handle = serde_json::from_value(sessions[0]["id"].clone()).unwrap();
+    assert_eq!(
+        store.revoke_session(&temporary, handle).await,
+        Err(Error::Denied)
+    );
+    assert_eq!(
+        store.revoke_session(&guest_token, handle).await,
+        Err(Error::Denied)
+    );
+    store.revoke_session(&session_b, handle).await.unwrap();
+    assert_eq!(store.check_session(&temporary).await, Err(Error::Denied));
+    assert_eq!(store.recent_events(&temporary).await, Err(Error::Denied));
+    assert_eq!(store.active_sessions(&session_b).await.unwrap().len(), 2);
+    assert_eq!(
+        store.recent_events(&session_b).await.unwrap()[0]["kind"],
+        "session_revoked"
+    );
+    assert!(
+        store
+            .recent_events(&guest_token)
+            .await
+            .unwrap()
+            .iter()
+            .all(|e| e["kind"] != "session_revoked")
+    );
     store.revoke_key(&session_b, first_id).await.unwrap();
     assert_eq!(store.list_keys(&session_b).await.unwrap(), vec![second_id]);
     assert_eq!(store.authenticate(&rotated).await, Err(Error::Denied));
@@ -253,11 +317,19 @@ async fn registration_login_rotation_and_revocation() {
         .execute(&owner)
         .await
         .unwrap();
+    assert_eq!(
+        store.active_sessions(&stale).await,
+        Err(Error::Reauthenticate)
+    );
+    assert_eq!(
+        store.recent_events(&stale).await,
+        Err(Error::Reauthenticate)
+    );
     assert!(matches!(
         store
             .start_enrollment(Authorization::RecentSession(&stale))
             .await,
-        Err(Error::Denied)
+        Err(Error::Reauthenticate)
     ));
     sqlx::query(
         "UPDATE identity.session SET last_used_at=now()-interval '31 minutes' WHERE digest=$1",
@@ -267,6 +339,7 @@ async fn registration_login_rotation_and_revocation() {
     .await
     .unwrap();
     assert_eq!(store.authenticate(&stale).await, Err(Error::Denied));
+    assert_eq!(store.active_sessions(&stale).await, Err(Error::Denied));
     let active = login(&store, &mut device_b, None).await.unwrap();
     sqlx::query("UPDATE identity.account SET state='disabled'")
         .execute(&owner)
