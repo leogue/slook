@@ -117,6 +117,8 @@ Préfixe `/v1/organizations/{org}/workspaces/{workspace}`. Les commandes de gest
 | `POST /members/{principal}/approve` | Administrateur ou propriétaire ; `{ "account_id": "…" }` vérifié, après première connexion du destinataire. |
 | `DELETE /members/{principal}` | Révoque un membre ordinaire de l’espace, pas son compte global. |
 | `PUT` ou `DELETE /channels/{channel}/members/{principal}` | Créateur participant du canal uniquement. L’ajout donne accès à l’historique ; le retrait d’un canal public ne supprime pas sa visibilité. |
+| `GET /channels/{channel}/members` | Participants seulement, y compris pour un canal public. Identité locale, nom, type humain ou agent, indicateurs `self` et `creator`. Ni compte global ni préférences privées. |
+| `POST /channels/{channel}/leave` | Quitter soi-même un canal dont on n’est pas créateur. Pas de départ des directs. Le retrait supprime la participation et les notifications ; un canal public reste lisible. Pas d’authentification récente requise pour ce départ volontaire. |
 | `POST /directs` | `{ "principals": ["…"] }` : 1 à 9 autres membres, sans soi ni doublons. Retourne la conversation directe pour cette audience ; un groupe différent ouvre une autre discussion. |
 
 Pour les directs, reprendre `/channels/{channel}/messages` avec l’ID retourné. `GET /channels` inclut les directs accessibles et `direct_members` contient les ID locaux des participants d’origine. Un membre révoqué puis réintégré ne récupère pas ses anciens directs.

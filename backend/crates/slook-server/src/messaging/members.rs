@@ -67,6 +67,8 @@ pub(super) fn routes() -> Router<App> {
         .route("/members/{principal}/approve", post(approve))
         .route("/members/{principal}", delete(revoke).put(share))
         .route("/directs", post(direct))
+        .route("/channels/{channel}/members", get(participants))
+        .route("/channels/{channel}/leave", post(leave))
         .route(
             "/channels/{channel}/members/{principal}",
             put(add).delete(remove),
@@ -88,6 +90,32 @@ pub(super) async fn recent<'a>(
         id: id.try_into().map_err(|_| StatusCode::NOT_FOUND)?,
     };
     Ok(Workspace::new(&app.data, actor, key))
+}
+async fn participants(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((org, ws, c)): Path<(Uuid, Uuid, Uuid)>,
+) -> Api<Json<Vec<Value>>> {
+    Ok(Json(
+        scope(&app, &headers, org, ws)
+            .await?
+            .participants(c)
+            .await
+            .map_err(status)?,
+    ))
+}
+async fn leave(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((org, ws, c)): Path<(Uuid, Uuid, Uuid)>,
+) -> Api<StatusCode> {
+    scope(&app, &headers, org, ws)
+        .await?
+        .leave(c)
+        .await
+        .map_err(status)?;
+    app.live.signal(org, ws, c);
+    Ok(StatusCode::NO_CONTENT)
 }
 async fn directory(
     State(app): State<App>,

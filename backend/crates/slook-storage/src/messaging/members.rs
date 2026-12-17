@@ -31,6 +31,28 @@ impl Workspace<'_> {
         tx.commit().await?;
         Ok(())
     }
+    pub async fn participants(&self, channel: Uuid) -> Result<Vec<Value>> {
+        let mut tx = self.transaction().await?;
+        let rows = sqlx::query_scalar("SELECT * FROM slook.channel_directory($1,$2,$3)")
+            .bind(self.org())
+            .bind(self.id())
+            .bind(channel)
+            .fetch_all(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(rows)
+    }
+    pub async fn leave(&self, channel: Uuid) -> Result<()> {
+        let mut tx = self.transaction().await?;
+        sqlx::query("SELECT slook.leave_channel($1,$2,$3)")
+            .bind(self.org())
+            .bind(self.id())
+            .bind(channel)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
     pub async fn members(&self) -> Result<Vec<Value>> {
         let mut tx = self.transaction().await?;
         let rows = sqlx::query_scalar("SELECT * FROM slook.members($1,$2)")

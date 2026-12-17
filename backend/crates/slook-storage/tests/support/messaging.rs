@@ -57,6 +57,9 @@ async fn posts_replies_revisions_and_revocation() {
     assert_eq!(bob.channels().await.unwrap().len(), 1);
     assert!(other.channels().await.unwrap().is_empty());
     assert_eq!(bob.join(private).await, Err(Error::Invisible));
+    assert_eq!(bob.participants(public).await, Err(Error::Invisible));
+    assert_eq!(other.participants(private).await, Err(Error::Invisible));
+    assert_eq!(alice.leave(private).await, Err(Error::Invisible));
     assert_eq!(
         bob.post(public, key(11), None, "unauthorized".into()).await,
         Err(Error::Invisible)
@@ -124,6 +127,22 @@ async fn posts_replies_revisions_and_revocation() {
         bob.download(private, private_post, doc).await,
         Err(Error::Invisible)
     );
+    assert_eq!(bob.participants(private).await, Err(Error::Invisible));
+    alice.channel_member(private, key(10), true).await.unwrap();
+    let participants = bob.participants(private).await.unwrap();
+    assert_eq!(participants.len(), 2);
+    assert!(
+        participants
+            .iter()
+            .all(|p| p.get("account_id").is_none() && p.get("read_seq").is_none())
+    );
+    assert_eq!(participants.iter().filter(|p| p["self"] == true).count(), 1);
+    bob.leave(private).await.unwrap();
+    assert_eq!(bob.participants(private).await, Err(Error::Invisible));
+    assert_eq!(
+        bob.download(private, private_post, doc).await,
+        Err(Error::Invisible)
+    );
     alice.detach(private, private_post, doc).await.unwrap();
     assert_eq!(
         alice.download(private, private_post, doc).await,
@@ -135,6 +154,7 @@ async fn posts_replies_revisions_and_revocation() {
     assert!(alice.direct(&[key(10), key(10)]).await.is_err());
     let direct = alice.direct(&[key(10)]).await.unwrap();
     assert_eq!(bob.direct(&[ACTOR]).await.unwrap(), direct);
+    assert_eq!(bob.leave(direct).await, Err(Error::Invisible));
     assert_eq!(
         alice.channel_member(direct, key(10), false).await,
         Err(Error::Invisible)
