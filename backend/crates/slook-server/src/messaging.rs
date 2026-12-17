@@ -6,6 +6,7 @@ use axum::{extract::Query, routing::patch};
 use serde::Deserialize;
 use slook_storage::messaging::{Error, Workspace};
 mod attachments;
+mod files;
 mod imports;
 mod members;
 mod missions;
@@ -14,6 +15,7 @@ pub(super) use members::workspaces;
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .merge(attachments::routes())
+        .merge(files::routes())
         .merge(imports::routes())
         .merge(members::routes())
         .merge(missions::routes())
@@ -335,6 +337,9 @@ async fn revise(
         .await
         .map_err(status)?;
     app.live.signal(t.org, t.workspace, t.channel);
+    if text.is_none() {
+        files::cleanup(app, &target, t.org).await;
+    }
     Ok(Json(json!({"version":version})))
 }
 

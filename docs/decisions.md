@@ -41,3 +41,7 @@ Préférer une connexion sans identifiant à une recherche de compte par e-mail 
 ## ADR-010 — Pièce jointe texte transactionnelle pour le pilote (proposé)
 
 Limiter le pilote à un document texte UTF-8 de 64 Kio par message. Garder les octets dans PostgreSQL sous RLS évite les objets orphelins et rend atomiques le rattachement, la suppression et la synchronisation. Coût : WAL et sauvegardes plus volumineux. Avant les fichiers binaires ou plus grands, prévoir stockage objet privé, chiffrement par organisation, quotas, quarantaine, analyse et purge. Ne pas généraliser cette solution aux médias.
+
+## ADR-011 — RustFS local et objets S3 privés (proposé)
+
+Le serveur signe les requêtes S3 avec `rusty-s3`, sans déléguer d’URL au navigateur. Les objets ont des clés opaques `v1/{org}/{uuid}`. La [migration 17](../backend/migrations/0017_objects.sql) réserve un emplacement sous RLS avant le PUT, puis vérifie à nouveau les droits pour rendre l’objet visible. Aucun appel réseau dans une transaction SQL. Un échec avant confirmation laisse une réservation invisible, récupérable après dix minutes. Le retrait logique est immédiat ; un nettoyage opportuniste tente jusqu’à huit suppressions à chaque dépôt ou retrait dans l’espace, avec reprise en cas d’échec. Sans activité, les objets peuvent persister : prévoir un worker de purge, des quotas par tenant et une politique de sauvegarde cohérente avant production. RustFS mono-nœud n’apporte pas de redondance.

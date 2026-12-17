@@ -2,6 +2,7 @@
 mod flows;
 mod live;
 mod messaging;
+pub mod objects;
 use axum::{
     Json, Router,
     body::Body,
@@ -33,9 +34,19 @@ struct App {
     data: PgPool,
     flows: Flows,
     live: live::Hub,
+    objects: Option<Arc<objects::Objects>>,
 }
 
 pub fn router(origin: &str, identity: PgPool, data: PgPool) -> Result<Router, slook_auth::Error> {
+    router_with_objects(origin, identity, data, None)
+}
+
+pub fn router_with_objects(
+    origin: &str,
+    identity: PgPool,
+    data: PgPool,
+    objects: Option<objects::Objects>,
+) -> Result<Router, slook_auth::Error> {
     let verifier = PasskeyVerifier::new(origin)?;
     let app = App {
         origin: origin.into(),
@@ -43,6 +54,7 @@ pub fn router(origin: &str, identity: PgPool, data: PgPool) -> Result<Router, sl
         data,
         flows: Flows::default(),
         live: live::Hub::new(),
+        objects: objects.map(Arc::new),
     };
     Ok(Router::new()
         .route(

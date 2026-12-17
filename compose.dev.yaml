@@ -13,6 +13,21 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
+  rustfs:
+    image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    command: ["/data"]
+    environment:
+      RUSTFS_ACCESS_KEY: slook-local-only
+      RUSTFS_SECRET_KEY: local-development-not-for-production
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_OBS_LOGGER_LEVEL: error
+    volumes:
+      - local-objects:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
   migrate:
     extends:
       file: compose.yaml
@@ -31,11 +46,19 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      rustfs:
+        condition: service_healthy
     environment:
       SLOOK_IDENTITY_URL: postgres://slook_identity:dev-identity@postgres/slook_local
       SLOOK_APP_URL: postgres://slook_app:dev-app@postgres/slook_local
       SLOOK_ORIGIN: https://localhost:8443
       SLOOK_BIND: 0.0.0.0:8080
+      SLOOK_S3_ENDPOINT: http://rustfs:9000
+      SLOOK_S3_BUCKET: slook-dev
+      SLOOK_S3_REGION: us-east-1
+      SLOOK_S3_ACCESS_KEY: slook-local-only
+      SLOOK_S3_SECRET_KEY: local-development-not-for-production
+      SLOOK_S3_DEV_BOOTSTRAP: "true"
     command: ["cargo", "run", "--locked", "-p", "slook-server", "--", "serve"]
   gateway:
     image: caddy:2-alpine
@@ -47,5 +70,6 @@ services:
 volumes:
   local-db:
   local-tls:
+  local-objects:
   cargo-target:
   cargo-registry:
