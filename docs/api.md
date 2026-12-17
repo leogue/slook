@@ -49,6 +49,27 @@ Préfixe : `/v1/organizations/{org}/workspaces/{workspace}/channels`. Les identi
 
 Chaque écriture de message ajoute un changement et une référence dans l’outbox dans la même transaction. Aucun worker de livraison ni historique des anciens textes à ce stade. Le filtre `q` de l’historique est lexical (`simple`). Les canaux privés ne sont visibles que des participants, y compris pour un administrateur. Voir [migration 4](../backend/migrations/0004_messaging.sql).
 
+## Administration des canaux
+
+Sous `/v1/organizations/{org}/workspaces/{workspace}`, `GET /channels/{channel}` donne la même fiche que `GET /channels` : `title`, `topic`, `description`, `kind`, `archived`, `settings_version`, `posting`, `role`, `can_post`, préférences et curseurs. `role` vaut `owner`, `manager`, `participant` ou `null` pour un non-participant ou un direct. Le rôle d’organisation ne confère pas de droits de gestion du canal.
+
+`PATCH /channels/{channel}` demande une authentification récente et `If-Match: "1"` pour `settings_version` 1. Envoyer **une action par requête**. En cas de succès, conserver la nouvelle `settings_version` renvoyée. `428` si la version manque, `412` si elle est périmée, `409` pour une transition impossible, `404` pour une ressource absente ou inaccessible. Les paramètres n’avancent pas le curseur des messages : relire la fiche après modification et à la reconnexion.
+
+| Exemple JSON | Effet et autorisation |
+| --- | --- |
+| `{"action":"edit","title":"Produit","topic":"Livraison","description":"Équipe produit"}` | Propriétaire ou gestionnaire. Un à trois champs, respectivement 100, 250 et 2 000 caractères. Une chaîne vide efface le sujet ou la description. |
+| `{"action":"promote","principal_id":"…"}` / `demote` | Le propriétaire nomme ou retire un gestionnaire parmi les participants humains actifs. Plusieurs gestionnaires sont possibles. |
+| `{"action":"transfer","principal_id":"…"}` | Le propriétaire cède le canal à un participant humain actif. Il redevient simple participant et peut alors partir. Les agents de l’ancien propriétaire sont retirés. |
+| `{"action":"posting","posting":"managers"}` | Le propriétaire réserve les messages, réponses, corrections et nouveaux fichiers aux gestionnaires et à lui-même. `participants` rétablit le mode normal. Réactions et suppression de ses propres messages restent possibles. |
+| `{"action":"archive"}` / `restore` | Propriétaire. L’archive reste consultable par les lecteurs autorisés. Restaurer avant de modifier ses paramètres. |
+| `{"action":"make_private"}` | Propriétaire. Seuls les participants actuels conservent l’accès. Cela ne récupère pas les copies déjà téléchargées. |
+| `{"action":"publish_history","confirm_seq":42}` | Propriétaire. **Tout l’historique et ses fichiers deviennent lisibles par chaque membre de l’espace.** Présenter cette conséquence avant confirmation ; `confirm_seq` doit correspondre au `last_seq` consulté. Ne jamais réessayer automatiquement après un `412`. |
+
+- `DELETE /channels/{channel}?confirm_seq=42` : propriétaire, authentification récente et `If-Match` des paramètres. **Archiver au préalable** et confirmer le `last_seq`. `204` retire définitivement le canal de la consultation, efface les corps des messages et supprime les participations. Les identifiants techniques restent en base ; la purge physique S3 est différée. Ce n’est pas un effacement des sauvegardes.
+- `DELETE /channels/{channel}/messages/{message}/moderation` : authentification récente, `If-Match` de la **version du message**. Le propriétaire peut supprimer un message d’autrui ; un gestionnaire ne peut pas modérer un autre gestionnaire ou le propriétaire. Pas de modification du texte d’autrui. Pour son propre message, utiliser la suppression normale. Renvoie `version` et produit un événement `deleted`.
+- `PATCH /channels/{channel}/preferences` : `{"favorite":true,"section":"Projets"}`. Un ou deux champs, section de 60 caractères maximum, `""` pour en sortir. Préférences privées attachées à la participation, sans authentification récente, y compris pour un direct. Le retrait de la participation les efface.
+- Les directs ne peuvent pas être administrés comme des canaux. Un propriétaire doit transférer son rôle avant de quitter volontairement son canal. Aucun administrateur extérieur ne peut prendre possession d’un canal privé par ces routes.
+
 ## Outils de messagerie
 
 Les chemins suivants sont relatifs à `/v1/organizations/{org}/workspaces/{workspace}`. Les directs utilisent les mêmes routes que les canaux, avec leur identifiant de conversation.
@@ -69,7 +90,7 @@ Pour citer ou transférer, publier dans la **destination** avec `POST /channels/
 
 - `quote` reste dans la conversation d’origine. `forward` peut viser une autre conversation du même espace. `thread_id` reste facultatif et désigne toujours le fil de destination. Le commentaire `text` est obligatoire et visible dans la destination.
 - Aucun corps de message, fichier ou droit d’accès n’est copié. `reference` est `null` si le lecteur ne peut pas consulter la source ou si elle a changé de version. Sinon, le client reçoit `kind`, `channel_id`, `message_id` et `version`. Relire l’original avant affichage et vérifier la version ; ne pas conserver d’aperçu dans la destination. Un changement de la source ne crée pas d’événement dans la destination.
-- `mentions` : au plus 20 identifiants locaux distincts de participants humains actifs. `mention_channel: true` cible les participants du canal, uniquement pour son créateur et jusqu’à 100 participants. Directs exclus de cette diffusion. De simples chaînes `@nom`, `@channel` ou `@here` n’envoient rien. Les mentions sont fixées à la création, pas réémises lors d’un rejeu ou d’une correction.
+- `mentions` : au plus 20 identifiants locaux distincts de participants humains actifs. `mention_channel: true` cible les participants du canal, uniquement pour son propriétaire actuel et jusqu’à 100 participants. Directs exclus de cette diffusion. De simples chaînes `@nom`, `@channel` ou `@here` n’envoient rien. Les mentions sont fixées à la création, pas réémises lors d’un rejeu ou d’une correction.
 
 ### Lecture, fils et classement
 
@@ -186,9 +207,9 @@ Préfixe `/v1/organizations/{org}/workspaces/{workspace}`. Les commandes de gest
 | `GET /members` | Membres actifs de cet espace : identité locale, rôle, nom, indicateur `self`. Aucune liaison de compte global exposée. |
 | `POST /members/{principal}/approve` | Administrateur ou propriétaire ; `{ "account_id": "…" }` vérifié, après première connexion du destinataire. |
 | `DELETE /members/{principal}` | Révoque un membre ordinaire de l’espace, pas son compte global. |
-| `PUT` ou `DELETE /channels/{channel}/members/{principal}` | Créateur participant du canal uniquement. L’ajout donne accès à l’historique ; le retrait d’un canal public ne supprime pas sa visibilité. |
-| `GET /channels/{channel}/members` | Participants seulement, y compris pour un canal public. Identité locale, nom, type humain ou agent, indicateurs `self` et `creator`. Ni compte global ni préférences privées. |
-| `POST /channels/{channel}/leave` | Quitter soi-même un canal dont on n’est pas créateur. Pas de départ des directs. Le retrait supprime la participation et les notifications ; un canal public reste lisible. Pas d’authentification récente requise pour ce départ volontaire. |
+| `PUT` ou `DELETE /channels/{channel}/members/{principal}` | Propriétaire ou gestionnaire participant. Un gestionnaire ne peut retirer ni le propriétaire, ni un autre gestionnaire, ni un agent. L’ajout donne accès à l’historique ; le retrait d’un canal public ne supprime pas sa visibilité. |
+| `GET /channels/{channel}/members` | Participants seulement, y compris pour un canal public. Identité locale, nom, type humain ou agent, indicateurs `self`, `creator` (propriétaire actuel du canal) et `manager`. Ni compte global ni préférences privées. |
+| `POST /channels/{channel}/leave` | Quitter soi-même un canal dont on n’est pas propriétaire. Pas de départ des directs. Le retrait supprime la participation et les notifications ; un canal public reste lisible. Pas d’authentification récente requise pour ce départ volontaire. |
 | `POST /directs` | `{ "principals": ["…"] }` : 1 à 9 autres membres, sans soi ni doublons. Retourne la conversation directe pour cette audience ; un groupe différent ouvre une autre discussion. |
 
 Pour les directs, reprendre `/channels/{channel}/messages` avec l’ID retourné. `GET /channels` inclut les directs accessibles et `direct_members` contient les ID locaux des participants d’origine. Un membre révoqué puis réintégré ne récupère pas ses anciens directs.
@@ -197,7 +218,7 @@ Pour les directs, reprendre `/channels/{channel}/messages` avec l’ID retourné
 
 Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}` :
 
-1. `POST /evidence-agent` crée un principal machine local et renvoie `agent_id`. Réservé au créateur du canal, administrateur ou propriétaire, avec authentification récente. Directs exclus. Le retirer via `DELETE /members/{agent_id}` sous ce même préfixe de canal.
+1. `POST /evidence-agent` crée un principal machine local et renvoie `agent_id`. Réservé au propriétaire du canal, administrateur ou propriétaire de l’organisation, avec authentification récente. Directs exclus. Le retirer via `DELETE /members/{agent_id}` sous ce même préfixe de canal.
 2. `POST /missions` avec `{"agent_id":"…","objective":"migration région"}` crée une mission privée et renvoie `id`. Le délégant doit participer au canal. Maximum 16 missions en attente par délégant et organisation, 256 octets pour la question.
 3. `POST /missions/{id}` exécute la recherche locale une fois. `GET` consulte, `DELETE` annule une mission en attente. Seul le délégant peut utiliser ces trois méthodes. L’état `completed` contient `sources` (jusqu’à cinq messages, leur ID et leur version). Une liste vide signifie absence de preuve. Aucune synthèse générative ni publication.
 

@@ -2,6 +2,8 @@ use super::{A, ACTOR, B, HUMAN, OTHER, WORKSPACE, key, migrations, pool, scope, 
 use slook_domain::ids::WorkspaceKey;
 use slook_storage::messaging::{Error, Workspace};
 use uuid::Uuid;
+#[path = "channels.rs"]
+mod channels;
 #[path = "tools.rs"]
 mod tools;
 

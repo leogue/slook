@@ -42,7 +42,7 @@ Le parcours couvre notamment la non-réutilisation du défi, les messages, réac
 sh backend/test-postgres.sh
 ```
 
-Cette suite est distincte de `cargo test --workspace`. Elle lance cinq bases PostgreSQL 17 jetables dans un projet Compose dédié, applique les migrations SQLx et vérifie la RLS avec des connexions distinctes. Pas de `DATABASE_URL` à fournir ni de volume de développement monté. Les identifiants de test ne servent qu’à ce scénario. Voir [persistance et RLS](../docs/postgres.md).
+Cette suite est distincte de `cargo test --workspace`. Elle lance six bases PostgreSQL 17 jetables dans un projet Compose dédié, applique les migrations SQLx et vérifie la RLS avec des connexions distinctes. Pas de `DATABASE_URL` à fournir ni de volume de développement monté. Les identifiants de test ne servent qu’à ce scénario. Voir [persistance et RLS](../docs/postgres.md).
 
 ## Base de développement facultative
 
