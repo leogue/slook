@@ -60,6 +60,7 @@ pub struct Conversation {
     pub key: ConversationKey,
     pub kind: ConversationKind,
     pub publication: Publication,
+    pub posting: crate::channel::Posting,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +78,8 @@ pub struct HumanAccess {
     pub principal: Principal,
     pub workspace: Option<Membership<WorkspaceKey>>,
     pub conversation: Option<Membership<ConversationKey>>,
+    /// A channel owner or delegated manager, never an organization-wide override.
+    pub management: Option<Membership<ConversationKey>>,
 }
 
 impl HumanAccess {
@@ -113,7 +116,9 @@ impl HumanAccess {
     pub(crate) fn author_for(&self, conversation: &Conversation) -> Option<PrincipalKey> {
         (conversation.publication == Publication::Published
             && self.can_read(conversation)
-            && self.participates_in(conversation.key))
-        .then_some(self.principal.key)
+            && self.participates_in(conversation.key)
+            && (conversation.posting == crate::channel::Posting::Participants
+                || self.management == self.conversation))
+            .then_some(self.principal.key)
     }
 }

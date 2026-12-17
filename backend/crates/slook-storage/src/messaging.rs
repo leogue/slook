@@ -260,11 +260,12 @@ impl<'a> Workspace<'a> {
         id: Uuid,
     ) -> Result<(Conversation, HumanAccess)> {
         // Each joined relation is also independently restricted by RLS.
-        let (kind, archived, actor, role, joined) =
-            sqlx::query_as::<_, (String, bool, Uuid, String, bool)>(
-                "SELECT c.kind,c.archived,p.id,p.org_role, EXISTS(SELECT FROM slook.participant x
-                WHERE (x.org_id,x.conversation_id,x.principal_id)=(c.org_id,c.id,p.id))
+        let (kind, archived, actor, role, joined, posting, manager) =
+            sqlx::query_as::<_, (String, bool, Uuid, String, bool, String, bool)>(
+                "SELECT c.kind,c.archived,p.id,p.org_role,x.principal_id IS NOT NULL,c.posting,
+                coalesce(x.manager OR c.creator_id=x.principal_id,false)
              FROM slook.conversation c JOIN slook.principal p ON p.org_id=c.org_id
+             LEFT JOIN slook.participant x ON (x.org_id,x.conversation_id,x.principal_id)=(c.org_id,c.id,p.id)
              WHERE c.org_id=$1 AND c.workspace_id=$2 AND c.id=$3 AND p.account_id=$4",
             )
             .bind(self.org())
@@ -298,6 +299,11 @@ impl<'a> Workspace<'a> {
         let channel = Conversation {
             key,
             kind,
+            posting: match posting.as_str() {
+                "participants" => slook_domain::channel::Posting::Participants,
+                "managers" => slook_domain::channel::Posting::Managers,
+                _ => return Err(Error::Invisible),
+            },
             publication: if archived {
                 Publication::Archived
             } else {
@@ -318,6 +324,10 @@ impl<'a> Workspace<'a> {
             workspace: Some(Membership {
                 principal,
                 resource: self.key,
+            }),
+            management: manager.then_some(Membership {
+                principal,
+                resource: key,
             }),
             conversation: joined.then_some(Membership {
                 principal,

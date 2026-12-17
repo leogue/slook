@@ -207,8 +207,13 @@ async ([org, workspace, code, archive, pdf]) => {
     check(!(await request('GET', settings)).can_post, 'archived channel');
     await change(5, { action: 'restore' });
     await change(6, { action: 'archive' });
+    const archived = new WebSocket('wss://' + location.host + settings + '/live');
+    let archivedHint = false;
+    archived.onmessage = ({ data }) => { archivedHint = JSON.parse(data).seq === 0; };
+    await waitFor(() => archivedHint, 'archived channel still readable');
     await request('DELETE', settings + '?confirm_seq=0', undefined, 204, { 'If-Match': '"7"' });
     await request('GET', settings, undefined, 404);
+    await waitFor(() => archived.readyState === WebSocket.CLOSED, 'socket after channel deletion');
     const keys = await request('GET', '/v1/me/passkeys');
     await request('DELETE', '/v1/me/passkeys/' + keys.ids[0], undefined, 409);
     await auth('logout', {}, 204);

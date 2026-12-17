@@ -33,6 +33,7 @@ fn fixture(kind: ConversationKind) -> (HumanAccess, Conversation) {
             principal,
             resource: workspace,
         }),
+        management: None,
         conversation: Some(Membership {
             principal,
             resource: key,
@@ -44,6 +45,7 @@ fn fixture(kind: ConversationKind) -> (HumanAccess, Conversation) {
             key,
             kind,
             publication: Publication::Published,
+            posting: slook_domain::channel::Posting::Participants,
         },
     )
 }
@@ -160,6 +162,21 @@ fn inactive_and_machine_profiles_cannot_use_the_human_path() {
         access.principal.state = state;
         denied(&access, &channel);
     }
+}
+
+#[test]
+fn announcements_require_management_of_this_channel_and_current_participation() {
+    let (mut access, mut channel) = fixture(ConversationKind::PublicChannel);
+    channel.posting = slook_domain::channel::Posting::Managers;
+    assert!(access.can_read(&channel));
+    assert!(post(&access, &channel).is_err());
+    access.management = access.conversation;
+    assert!(post(&access, &channel).is_ok());
+    access.management.as_mut().unwrap().resource.id = id(18);
+    assert!(post(&access, &channel).is_err());
+    access.management = access.conversation;
+    access.conversation = None;
+    assert!(post(&access, &channel).is_err());
 }
 
 #[test]

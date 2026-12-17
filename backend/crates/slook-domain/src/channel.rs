@@ -2,6 +2,7 @@
 //! deletion require the exact conversation position the owner has reviewed.
 use crate::ids::PrincipalId;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Posting {
     Participants,
     Managers,
