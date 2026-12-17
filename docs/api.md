@@ -312,7 +312,7 @@ docker compose -f compose.dev.yaml run --rm --no-deps \
   migrate cargo run --locked -p slook-server -- provision
 ```
 
-Pour tester à plusieurs en local, `sh infra/dev/people.sh` crée des personnes fictives, écrit leurs codes dans `~/slook-codes.txt` (lisible par vous seul) et approuve chacune après sa première connexion, au nom du propriétaire. Réservé à la base jetable de `compose.dev.yaml` : il agit directement en SQL.
+Pour tester à plusieurs en local, `sh infra/dev/demo.sh seed` crée une entreprise fictive avec ses conversations, et `open` ouvre une fenêtre Chrome connectée par personne (voir le [guide du client web](../frontend/README.md)). `sh infra/dev/people.sh` crée des personnes fictives, écrit leurs codes dans `~/slook-codes.txt` (lisible par vous seul) et approuve chacune après sa première connexion, au nom du propriétaire. Réservé à la base jetable de `compose.dev.yaml` : il agit directement en SQL.
 
 L’opérateur conserve l’ID du principal et remet le secret de première clé uniquement au destinataire. Après enrôlement et connexion, celui-ci communique le `account_id` de `/v1/me` à l’administrateur via un canal indépendant vérifié. Le compte reste sans accès à l’espace jusqu’à l’approbation. Il ne faut jamais rapprocher deux utilisateurs par leur nom. Ce parcours n’ajoute pas un compte préexistant à un autre tenant.
 
