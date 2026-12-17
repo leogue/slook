@@ -20,6 +20,10 @@ services:
     depends_on:
       db-test:
         condition: service_healthy
+    environment:
+      # The end-to-end scenarios are long async functions: 2 MiB test threads are too
+      # small for them in debug builds.
+      RUST_MIN_STACK: "8388608"
     command: ["cargo", "test", "--locked", "-p", "slook-storage", "--test", "postgres", "--", "--ignored"]
 volumes:
   cargo-target:

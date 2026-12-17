@@ -4,6 +4,15 @@ export { DayDivider, UnreadDivider } from './chat/dividers';
 export { type Emoji, type EmojiCategory, loadEmojis } from './chat/emoji-data';
 export { EmojiPicker, type EmojiPickerProps } from './chat/emoji-picker';
 export {
+  describeFile,
+  FileCard,
+  type FileCardProps,
+  FileChip,
+  FileIcon,
+  type FileKind,
+} from './chat/file-card';
+export { FileViewer, type FileViewerProps } from './chat/file-viewer';
+export {
   formatBytes,
   formatDay,
   formatReplies,

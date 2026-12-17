@@ -2,6 +2,7 @@
 use axum::{
     Router,
     body::{Body, to_bytes},
+    extract::Path,
     http::StatusCode as Code,
     routing::post,
 };
@@ -28,23 +29,87 @@ fn frame(out: &mut impl Write, data: &[u8]) -> Option<()> {
         .ok()?;
     out.write_all(data).ok()
 }
-fn render() -> Option<()> {
+fn input() -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     std::io::stdin()
         .take(MAX_INPUT as u64 + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    if bytes.len() > MAX_INPUT || !bytes.starts_with(b"%PDF-") {
-        return None;
-    }
-    let pdfium = Pdfium::new(Pdfium::bind_to_library("/opt/libpdfium.so").ok()?);
-    let document = pdfium.load_pdf_from_byte_slice(&bytes, None).ok()?;
-    if !matches!(
+    (bytes.len() <= MAX_INPUT && bytes.starts_with(b"%PDF-")).then_some(bytes)
+}
+fn open<'a>(pdfium: &'a Pdfium, bytes: &'a [u8]) -> Option<PdfDocument<'a>> {
+    let document = pdfium.load_pdf_from_byte_slice(bytes, None).ok()?;
+    matches!(
         document.permissions().security_handler_revision(),
         Ok(PdfSecurityHandlerRevision::Unprotected)
-    ) {
+    )
+    .then_some(document)
+}
+fn library() -> Option<Pdfium> {
+    Some(Pdfium::new(
+        Pdfium::bind_to_library("/opt/libpdfium.so").ok()?,
+    ))
+}
+fn sane(page: &PdfPage) -> Option<(f32, f32)> {
+    let (w, h) = (page.width().value, page.height().value);
+    ([w, h].into_iter().all(|n| (1.0..=14400.0).contains(&n)) && w.max(h) <= 16.0 * w.min(h))
+        .then_some((w, h))
+}
+fn png_of(page: &PdfPage, longest: f32) -> Option<Vec<u8>> {
+    let (w, h) = sane(page)?;
+    let scale = longest / w.max(h);
+    let config = PdfRenderConfig::new()
+        .set_target_size((w * scale).round() as i32, (h * scale).round() as i32)
+        .render_form_data(false)
+        .render_annotations(false);
+    let bitmap = page.render_with_config(&config).ok()?;
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, bitmap.width() as u32, bitmap.height() as u32);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_compression(png::Compression::Fast);
+    let mut writer = encoder.write_header().ok()?;
+    writer.write_image_data(&bitmap.as_rgba_bytes()).ok()?;
+    writer.finish().ok()?;
+    Some(png)
+}
+/// First page only, whatever the page count, for the preview shown in conversations.
+fn preview() -> Option<()> {
+    let bytes = input()?;
+    let pdfium = library()?;
+    let document = open(&pdfium, &bytes)?;
+    let page = document.pages().get(0).ok()?;
+    let png = png_of(&page, 800.0)?;
+    if png.len() > 1 << 20 {
         return None;
     }
+    let mut out = std::io::stdout().lock();
+    out.write_all(&png).ok()?;
+    out.flush().ok()
+}
+/// One page for the viewer: the page count (u16-be), then the page as a PNG.
+fn page(index: Option<String>) -> Option<()> {
+    let index: u16 = index?.parse().ok()?;
+    let bytes = input()?;
+    let pdfium = library()?;
+    let document = open(&pdfium, &bytes)?;
+    let pages = document.pages();
+    let count = u16::try_from(pages.len()).ok()?;
+    if index >= count {
+        return None;
+    }
+    let png = png_of(&pages.get(i32::from(index)).ok()?, 1600.0)?;
+    if png.len() > 4 << 20 {
+        return None;
+    }
+    let mut out = std::io::stdout().lock();
+    out.write_all(&count.to_be_bytes()).ok()?;
+    out.write_all(&png).ok()?;
+    out.flush().ok()
+}
+fn render() -> Option<()> {
+    let bytes = input()?;
+    let pdfium = library()?;
+    let document = open(&pdfium, &bytes)?;
     let pages = document.pages();
     let count = pages.len();
     if !(1..=8).contains(&count) {
@@ -54,10 +119,7 @@ fn render() -> Option<()> {
     out.write_all(&[count as u8]).ok()?;
     for i in 0..count {
         let page = pages.get(i).ok()?;
-        let (w, h) = (page.width().value, page.height().value);
-        if ![w, h].into_iter().all(|n| (1.0..=14400.0).contains(&n)) || w.max(h) > 16.0 * w.min(h) {
-            return None;
-        }
+        sane(&page)?;
         let text = page.text().ok()?;
         if !(0..=16384).contains(&text.len()) {
             return None;
@@ -67,30 +129,17 @@ fn render() -> Option<()> {
             return None;
         }
         frame(&mut out, native.as_bytes())?;
-        let scale = 1024.0 / w.max(h);
-        let config = PdfRenderConfig::new()
-            .set_target_size((w * scale).round() as i32, (h * scale).round() as i32)
-            .render_form_data(false)
-            .render_annotations(false);
-        let bitmap = page.render_with_config(&config).ok()?;
-        let mut png = Vec::new();
-        let mut encoder =
-            png::Encoder::new(&mut png, bitmap.width() as u32, bitmap.height() as u32);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_compression(png::Compression::Fast);
-        let mut writer = encoder.write_header().ok()?;
-        writer.write_image_data(&bitmap.as_rgba_bytes()).ok()?;
-        writer.finish().ok()?;
-        frame(&mut out, &png)?;
+        frame(&mut out, &png_of(&page, 1024.0)?)?;
     }
     out.flush().ok()
 }
-async fn process(body: Body) -> Result<Vec<u8>, Code> {
+async fn process(mode: &'static str, page: u16, body: Body) -> Result<Vec<u8>, Code> {
     let bytes = to_bytes(body, MAX_INPUT)
         .await
         .map_err(|_| Code::PAYLOAD_TOO_LARGE)?;
     let mut child = Command::new("/opt/slook-pdf")
-        .arg("render")
+        .arg(mode)
+        .arg(page.to_string())
         .env_clear()
         .kill_on_drop(true)
         .stdin(Stdio::piped())
@@ -118,22 +167,34 @@ async fn process(body: Body) -> Result<Vec<u8>, Code> {
     }
     Ok(output)
 }
-async fn handle(body: Body) -> Result<Vec<u8>, Code> {
+async fn handle(mode: &'static str, page: u16, body: Body) -> Result<Vec<u8>, Code> {
     let _slot = SLOT.try_acquire().map_err(|_| Code::TOO_MANY_REQUESTS)?;
-    timeout(Duration::from_secs(20), process(body))
+    timeout(Duration::from_secs(20), process(mode, page, body))
         .await
         .map_err(|_| Code::REQUEST_TIMEOUT)?
 }
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    if std::env::args().nth(1).as_deref() == Some("render") {
-        if render().is_none() {
-            std::process::exit(1);
-        }
-        return;
+    let done = match std::env::args().nth(1).as_deref() {
+        Some("render") => Some(render().is_some()),
+        Some("preview") => Some(preview().is_some()),
+        Some("page") => Some(page(std::env::args().nth(2)).is_some()),
+        _ => None,
+    };
+    if let Some(done) = done {
+        std::process::exit(if done { 0 } else { 1 });
     }
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await.unwrap();
-    axum::serve(listener, Router::new().route("/render", post(handle)))
-        .await
-        .unwrap();
+    axum::serve(
+        listener,
+        Router::new()
+            .route("/render", post(|body| handle("render", 0, body)))
+            .route("/preview", post(|body| handle("preview", 0, body)))
+            .route(
+                "/page/{n}",
+                post(|Path(n): Path<u16>, body| handle("page", n, body)),
+            ),
+    )
+    .await
+    .unwrap();
 }

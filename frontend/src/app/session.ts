@@ -392,7 +392,7 @@ export class SpaceSession {
   /** The message stays even when its file does not go through: only the file is tried again. */
   async #attach(channel: string, id: string, file: File) {
     try {
-      await this.api.upload(channel, id, file);
+      await this.api.upload(channel, id, file, safeFileName(file.name));
     } catch {
       toast('Le message est envoyé, mais pas son fichier.', {
         label: 'Réessayer',
@@ -453,4 +453,14 @@ function notifyHidden() {
     window.focus();
     notification.close();
   };
+}
+
+/**
+ * The name as the server accepts it: no path, control or direction characters, at most
+ * 200 characters. Display only: the server reads the type from the bytes.
+ */
+export function safeFileName(name: string): string | undefined {
+  const clean = name.replace(/[\p{Cc}/\\\u202a-\u202e\u2066-\u2069]/gu, '_').trim();
+  const short = [...clean].slice(0, 200).join('').trim();
+  return short && short !== '.' && short !== '..' ? short : undefined;
 }

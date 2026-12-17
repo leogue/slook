@@ -4,7 +4,6 @@ import {
   BookmarkSolid,
   ChatLines,
   Copy,
-  Download,
   EditPencil,
   Link,
   MoreHoriz,
@@ -13,7 +12,7 @@ import {
   Trash,
   WarningCircle,
 } from 'iconoir-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useRef, useState } from 'react';
 import { Avatar } from '../components/avatar';
 import { Menu, type MenuHandle, type MenuItem } from '../components/menu';
 import { Tooltip } from '../components/tooltip';
@@ -21,10 +20,11 @@ import { EmojiAddIcon } from '../internal/emoji-add-icon';
 import { ForwardIcon } from '../internal/forward-icon';
 import { UnreadIcon } from '../internal/unread-icon';
 import { isSendKey, useAutosize } from './composer';
-import { formatBytes, formatReplies, formatTime, ofName } from './format';
+import { FileCard } from './file-card';
+import { formatReplies, formatTime, ofName } from './format';
 import { MessageText } from './message-text';
 import { Reactions } from './reactions';
-import type { BubblePosition, ChatAuthor, ChatForward, ChatMessage } from './types';
+import type { BubblePosition, ChatAuthor, ChatFile, ChatForward, ChatMessage } from './types';
 
 export type MessageGroupProps = {
   children: ReactNode;
@@ -78,6 +78,8 @@ export type MessageProps = {
   /** Deletes someone else's message, for those who moderate the conversation. */
   onModerate?: () => void;
   onDownload?: (fileId: string) => void;
+  /** Shows a file with its preview; the default card has none. */
+  renderFile?: (file: ChatFile) => ReactNode;
   /** Opens the original of a forwarded message. */
   onOpenForwarded?: () => void;
   /** Names behind a reaction, loaded on hover or focus. */
@@ -114,6 +116,7 @@ export function Message({
   onToggleSave,
   onModerate,
   onDownload,
+  renderFile,
   onOpenForwarded,
   peopleOf,
   onPeekReaction,
@@ -284,7 +287,8 @@ export function Message({
             }}
           />
         ) : (
-          (deleted || message.text !== '' || !message.forwarded) && (
+          // A file sent alone has no text of its own: its card says everything.
+          (deleted || message.text !== '') && (
             <p
               className={clsx(
                 'text-body-lg break-words whitespace-pre-wrap transition-opacity duration-150',
@@ -314,18 +318,18 @@ export function Message({
 
         {!deleted &&
           message.files?.map((file) => (
-            <button
-              key={file.id}
-              type="button"
-              onClick={() => onDownload?.(file.id)}
-              className="state-layer motion-shape focus-ring flex w-fit items-center gap-3 rounded-md bg-surface-container px-4 py-2.5 text-left enabled:active:rounded-sm"
-            >
-              <Download className="icon text-primary" aria-hidden="true" />
-              <span className="grid">
-                <span className="text-label text-ink">Télécharger le fichier</span>
-                <span className="text-label-sm text-ink-muted">{formatBytes(file.bytes)}</span>
-              </span>
-            </button>
+            <Fragment key={file.id}>
+              {renderFile ? (
+                renderFile(file)
+              ) : (
+                <FileCard
+                  name={file.name ?? 'Fichier'}
+                  bytes={file.bytes}
+                  mediaType={file.mediaType}
+                  onOpen={() => onDownload?.(file.id)}
+                />
+              )}
+            </Fragment>
           ))}
 
         {message.status === 'sending' && (
