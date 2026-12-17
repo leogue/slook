@@ -63,6 +63,9 @@ def run(browser, origin, owner, org, workspace):
         assert page.evaluate('() => t.me') == invite['principal_id']
         people[name] = (context, page, invite['principal_id'])
     (bob_context, bob, bob_id), (_, gina, gina_id) = people['Bob'], people['Gina']
+    # Where to go after login: a guest only finds the workspace that invited them.
+    spaces = gina.evaluate('() => t.call("GET", "/v1/me/workspaces")')['items']
+    assert [(s['org_id'], s['id']) for s in spaces] == [(org, workspace)], spaces
     phone = bob_context.new_page()
     phone.goto(origin)
     prepare(phone).evaluate('() => t.connect()')

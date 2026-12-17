@@ -1,0 +1,297 @@
+"""The real web client, driven as people use it. Called by browser.py on its disposable stack.
+
+Only what is on screen counts here: no call to the API, no access to the client's state.
+"""
+
+import re
+
+from playwright.sync_api import expect
+
+import multiuser
+
+HTML = '<img src=x onerror=alert(1)> **texte**'
+
+
+def open_page(context, origin, problems):
+    page = context.new_page()
+    multiuser.authenticator(context, page)
+    page.on('pageerror', lambda error: problems.append(f'exception: {error}'))
+    page.on('console', lambda message: problems.append(message.text)
+            if 'Content Security Policy' in message.text else None)
+    page.on('dialog', lambda dialog: (problems.append('native dialog'), dialog.dismiss()))
+    page.goto(origin)
+    return page
+
+
+def button(page, name, **options):
+    return page.get_by_role('button', name=name, **options)
+
+
+def enroll(page, code):
+    button(page, 'J’ai un code d’invitation').click()
+    page.get_by_label('Code d’invitation').fill(code)
+    button(page, 'Créer ma passkey').click()
+    expect(page.get_by_text('Votre passkey est créée')).to_be_visible()
+
+
+def sign_in(page):
+    button(page, 'Se connecter avec une passkey').click()
+
+
+def account_menu(page):
+    return page.get_by_role('navigation', name='Conversations').locator('[aria-haspopup=menu]').last
+
+
+def composer(page, name):
+    return page.get_by_role('textbox', name=name)
+
+
+def say(page, where, text):
+    composer(page, where).fill(text)
+    composer(page, where).press('Enter')
+
+
+def message(page, text):
+    """The row of a message, found by its text."""
+    return page.locator('[id^="message-"]').filter(has_text=text).last
+
+
+def action(page, row, name):
+    row.hover()
+    row.get_by_role('button', name=name).click()
+
+
+def confirm_identity(page):
+    """Only when the server asks: the last passkey check can be recent enough."""
+    prompt = button(page, 'Utiliser ma passkey')
+    if prompt.is_visible():
+        prompt.click()
+
+
+def run(browser, origin, owner, code=None, shots=None, storage=True):
+    """`owner` holds the first passkey; with `code`, creates it through the interface."""
+    expect.set_options(timeout=15000)
+    problems = []
+
+    def shot(page, name):
+        if shots:
+            page.wait_for_timeout(500)
+            page.screenshot(path=f'{shots}/{name}.png')
+
+    owner.on('pageerror', lambda error: problems.append(f'exception: {error}'))
+    owner.on('console', lambda item: problems.append(item.text)
+             if 'Content Security Policy' in item.text else None)
+
+    # Sign-in is the only door, and it comes back to the workspace.
+    owner.context.clear_cookies()
+    owner.goto(origin)
+    expect(owner).to_have_url(re.compile('/login'))
+    shot(owner, '01-login')
+    if code:
+        enroll(owner, code)
+    sign_in(owner)
+    expect(owner.get_by_role('navigation', name='Conversations')).to_be_visible()
+
+    # A channel and its first messages.
+    button(owner, 'Ajouter un canal').click()
+    owner.get_by_role('dialog').get_by_role('button', name='Créer', exact=True).click()
+    owner.get_by_label('Nom du canal').fill('orion')
+    button(owner, 'Créer le canal').click()
+    room = 'Message dans #orion'
+    expect(owner.get_by_role('heading', name='# orion')).to_be_visible()
+    expect(owner.get_by_text('Aucun message', exact=True)).to_be_visible()
+    say(owner, room, 'Bienvenue, voir https://example.org/plan.')
+    say(owner, room, HTML)
+    expect(message(owner, HTML)).to_be_visible()
+    link = owner.get_by_role('link', name='https://example.org/plan')
+    expect(link).to_have_attribute('href', 'https://example.org/plan')
+    expect(link).to_have_attribute('rel', 'noopener noreferrer')
+
+    # Invite someone. Their passkey opens nothing until the owner approves this account.
+    context = browser.new_context(ignore_https_errors=True, accept_downloads=True)
+    nora = open_page(context, origin, problems)
+    account_menu(owner).click()
+    owner.get_by_role('menuitem', name='Équipe').click()
+    owner.get_by_label('Nom affiché').fill('Nora Petit')
+    button(owner, 'Créer l’invitation').click()
+    secret = owner.get_by_test_id('enrollment')
+    secret.or_(button(owner, 'Utiliser ma passkey')).first.wait_for()
+    confirm_identity(owner)
+    enroll(nora, secret.inner_text())
+    button(owner, 'Fermer').click()
+    sign_in(nora)
+    expect(nora.get_by_role('heading', name='En attente d’approbation')).to_be_visible()
+    account = nora.locator('code')
+    expect(account).to_have_text(re.compile('^[0-9a-f-]{36}$'))
+    shot(nora, '02-waiting')
+    owner.reload()
+    button(owner, 'Approuver').click()
+    owner.get_by_label('Identifiant de compte').fill(account.inner_text())
+    button(owner, 'Ouvrir l’accès').click()
+    opened = owner.get_by_text('Accès ouvert pour Nora Petit')
+    opened.or_(button(owner, 'Utiliser ma passkey')).first.wait_for()
+    confirm_identity(owner)
+    expect(opened).to_be_visible()
+    shot(owner, '03-team')
+    button(nora, 'Vérifier mon accès').click()
+
+    # Join the channel: earlier messages are there, as text.
+    expect(nora.get_by_role('navigation', name='Conversations')).to_be_visible()
+    button(nora, 'Ajouter un canal').click()
+    button(nora, 'Rejoindre orion').click()
+    expect(message(nora, HTML)).to_be_visible()
+    expect(nora.locator('[id^="message-"] img[src="x"]')).to_have_count(0)
+
+    # Two people at once: typing, live delivery, mention, notification.
+    button(owner, 'Revenir aux conversations').click()
+    expect(owner.get_by_role('heading', name='# orion')).to_be_visible()
+    composer(nora, room).press_sequentially('Bonjour ')
+    expect(owner.get_by_text('Nora Petit écrit…')).to_be_visible()
+    name = account_menu(owner).locator('.text-label').first.inner_text()
+    composer(nora, room).press_sequentially('@' + name[:3])
+    nora.get_by_role('option', name=name).first.click()
+    composer(nora, room).press_sequentially('le plan est prêt')
+    composer(nora, room).press('Enter')
+    received = message(owner, 'le plan est prêt')
+    expect(received).to_contain_text('@' + name)
+    expect(owner.get_by_text('Nora Petit écrit…')).to_have_count(0)
+
+    # Reaction, pin, edit, seen by the other person without reloading.
+    action(owner, received, 'Ajouter une réaction')
+    owner.get_by_label('Rechercher un emoji').fill('fusée')
+    owner.get_by_role('button', name='fusée', exact=True).wait_for()
+    owner.keyboard.press('Enter')
+    theirs = message(nora, 'le plan est prêt')
+    expect(theirs).to_contain_text('🚀')
+    action(owner, received, 'Plus d’actions')
+    owner.get_by_role('menuitem', name='Épingler').click()
+    expect(button(nora, 'Messages épinglés : 1')).to_be_visible()
+    action(nora, theirs, 'Plus d’actions')
+    nora.get_by_role('menuitem', name='Modifier').click()
+    nora.get_by_label('Modifier le message').fill(f'@{name} le plan est validé')
+    nora.keyboard.press('Enter')
+    received = message(owner, 'le plan est validé')
+    expect(received).to_contain_text('modifié')
+
+    # Thread and its live summary.
+    action(owner, received, 'Répondre dans le fil')
+    thread = owner.get_by_role('complementary', name='Fil de discussion')
+    expect(thread).to_be_visible()
+    say(owner, 'Répondre dans le fil', 'Merci Nora')
+    expect(thread.get_by_text('Merci Nora')).to_be_visible()
+    summary = button(nora, re.compile('1 réponse'))
+    expect(summary).to_be_visible()
+    summary.click()
+    expect(nora.get_by_role('complementary').get_by_text('Merci Nora')).to_be_visible()
+    shot(owner, '04-thread')
+    button(owner, 'Fermer le fil').click()
+
+    # A file, sent without a word, comes back identical under its name.
+    content = bytes(range(256)) * 8
+    nora.get_by_label('Fichier à joindre').first.set_input_files(
+        {'name': 'mesures.bin', 'mimeType': 'application/octet-stream', 'buffer': content})
+    button(nora, 'Envoyer').first.click()
+    shared = message(owner, 'mesures.bin')
+    expect(shared).to_be_visible()
+    button_ = shared.get_by_role('button', name=re.compile('Télécharger le fichier'))
+    if storage:
+        with owner.expect_download() as download:
+            button_.click()
+        assert download.value.suggested_filename == 'mesures.bin', download.value.suggested_filename
+        with open(download.value.path(), 'rb') as file:
+            assert file.read() == content
+
+    # What was being written follows the person to another page.
+    composer(owner, room).fill('Brouillon en cours')
+    owner.wait_for_timeout(1200)
+    owner.reload()
+    expect(composer(owner, room)).to_have_value('Brouillon en cours')
+    composer(owner, room).fill('')
+
+    # A long conversation: the other page follows live, a new one loads it on demand.
+    for number in range(105):
+        say(nora, room, f'Relevé {number}')
+    expect(message(owner, 'Relevé 104')).to_be_in_viewport(timeout=30000)
+    expect(owner.get_by_text(re.compile('^Relevé [0-9]+$'))).to_have_count(105)
+    owner.reload()
+    expect(message(owner, 'Relevé 104')).to_be_in_viewport()
+    expect(message(owner, 'le plan est validé')).to_have_count(0)
+
+    # Search, then back to a message that is not loaded yet.
+    owner.keyboard.press('ControlOrMeta+k')
+    owner.keyboard.type('validé')
+    owner.keyboard.press('Enter')
+    found = owner.get_by_role('complementary', name='Recherche').get_by_role('button', name=re.compile('validé'))
+    expect(found).to_be_visible()
+    shot(owner, '05-search')
+    found.click()
+    expect(message(owner, 'le plan est validé')).to_be_in_viewport()
+
+    # Unread count, then the private conversation itself.
+    button(nora, 'Nouveau message').click()
+    nora.get_by_role('checkbox', name=re.compile(re.escape(name))).check()
+    button(nora, 'Écrire', exact=True).click()
+    expect(nora.get_by_role('heading', level=1, name=name)).to_be_visible()
+    say(nora, f'Message dans {name}', 'Un mot en privé')
+    incoming = owner.get_by_role('navigation').get_by_role('button', name=re.compile('Nora Petit'))
+    expect(incoming).to_contain_text('1')
+    inbox = owner.get_by_role('navigation').get_by_role('button', name=re.compile('Notifications'))
+    inbox.click()
+    row = owner.get_by_role('complementary', name='Notifications').get_by_role(
+        'button', name=re.compile('Un mot en privé'))
+    expect(row).to_contain_text('vous a écrit')
+    row.click()
+    expect(message(owner, 'Un mot en privé')).to_be_visible()
+    expect(incoming).not_to_contain_text('1')
+
+    # Forward: a reference with a note, never a copy.
+    action(owner, message(owner, 'Un mot en privé'), 'Transférer le message')
+    owner.get_by_role('dialog').get_by_text('orion').first.click()
+    owner.get_by_placeholder('Dites pourquoi vous le transférez').fill('À lire')
+    button(owner, 'Transférer', exact=True).click()
+    button(nora, 'orion').first.click()
+    forwarded = message(nora, 'À lire')
+    expect(forwarded).to_contain_text('Un mot en privé')
+
+    # Settings: a new status reaches the others.
+    account_menu(nora).click()
+    nora.get_by_role('menuitem', name='Réglages').click()
+    nora.get_by_label('Statut').fill('En réunion')
+    button(nora, 'Enregistrer').click()
+    expect(nora.get_by_text('Profil mis à jour')).to_be_visible()
+    shot(nora, '06-settings')
+    message(owner, 'Un mot en privé').get_by_role('button', name=re.compile('Nora Petit')).first.click()
+    expect(owner.get_by_role('complementary', name='Profil de Nora Petit')).to_contain_text('En réunion')
+
+    # Small screen: the list, then a conversation over it.
+    owner.set_viewport_size({'width': 390, 'height': 780})
+    shot(owner, '07-mobile')
+    button(owner, 'Fermer le profil').click()
+    button(owner, 'Revenir aux conversations').click()
+    owner.get_by_role('navigation', name='Conversations').get_by_role('button', name=re.compile('orion')).click()
+    expect(composer(owner, room)).to_be_visible()
+    shot(owner, '08-mobile-channel')
+    owner.set_viewport_size({'width': 1280, 'height': 720})
+
+    # Removing someone closes their open page at once.
+    account_menu(owner).click()
+    owner.get_by_role('menuitem', name='Équipe').click()
+    button(owner, 'Gérer Nora Petit').click()
+    owner.get_by_role('menuitem', name='Retirer de l’espace…').click()
+    button(owner, 'Retirer', exact=True).click()
+    removed = owner.get_by_text('Nora Petit n’a plus accès')
+    removed.or_(button(owner, 'Utiliser ma passkey')).first.wait_for()
+    confirm_identity(owner)
+    expect(removed).to_be_visible()
+    expect(nora.get_by_role('heading', name='En attente d’approbation')).to_be_visible()
+
+    # Signing out leaves nothing behind.
+    account_menu(owner).click()
+    owner.get_by_role('menuitem', name='Se déconnecter').click()
+    expect(owner).to_have_url(re.compile('/login'))
+    owner.goto(origin)
+    expect(owner).to_have_url(re.compile('/login'))
+
+    context.close()
+    assert not problems, problems
+    print('PASS: web client, two people, from invitation to removal' + ('' if storage else ' (files skipped)'))

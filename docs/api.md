@@ -9,7 +9,7 @@ docker compose -f compose.dev.yaml run --rm --no-deps migrate cargo run --locked
 
 `init` et `provision` exigent une sortie vers un terminal privé. Hors terminal, ils refusent de créer le compte avant toute écriture. L’option `--allow-secret-stdout` est réservée aux automatisations qui capturent le secret en mémoire sans journaliser la sortie, comme le test Chrome. Ne pas l’utiliser dans une commande dont la sortie est archivée.
 
-La première commande crée une base locale dédiée, exécute les migrations puis lance l’API derrière Caddy, sur `https://localhost:8443`. Le certificat local de Caddy n’est pas approuvé automatiquement. Ne pas désactiver la vérification TLS du système. La seconde commande est réservée au premier propriétaire vérifié et **ne fonctionne que sur une base vide**. Elle affiche les UUID d’organisation et d’espace et un secret d’enrôlement valable dix minutes. Le remettre en personne, ne jamais le partager dans une issue, une URL ou un journal. En cas d’expiration, pas de réémission automatique. Ne pas utiliser de données réelles. `docker compose -f compose.dev.yaml down` conserve les données et le certificat.
+La première commande crée une base locale dédiée, exécute les migrations puis lance l’API derrière Caddy, sur `https://localhost:8443`. Le certificat local de Caddy n’est pas approuvé automatiquement. Ne pas désactiver la vérification TLS du système. La seconde commande est réservée au premier propriétaire vérifié et **ne fonctionne que sur une base vide**. Elle affiche les UUID d’organisation et d’espace et un secret d’enrôlement valable dix minutes. Le remettre en personne, ne jamais le partager dans une issue, une URL ou un journal. En cas d’expiration, pas de réémission automatique. Ne pas utiliser de données réelles. Ajouter `-f compose.web.yaml` pour servir aussi le [client web](../frontend/README.md) sur la même adresse. `docker compose -f compose.dev.yaml down` conserve les données et le certificat.
 
 ## Contrat v1
 
@@ -51,6 +51,7 @@ Toute liste renvoie `{ "items": […], "next": … }`. `next` est `null` à la f
 | `POST /v1/auth/login/start` | `{}` ; options de connexion sans identifiant. |
 | `POST /v1/auth/login/finish` | Assertion `PublicKeyCredential.toJSON()` ; 204 et nouvelle session. |
 | `GET /v1/me` | Compte courant, jamais un rôle global. |
+| `GET /v1/me/workspaces` | Espaces que le compte peut ouvrir, toutes organisations confondues : `org_id`, `id`, `name`. Liste vide tant qu’aucun accès n’est approuvé. Chaque organisation vérifie elle-même l’appartenance active ; la table qui oriente la recherche n’accorde aucun droit. |
 | `GET /v1/me/passkeys` | Clés actives : `id` interne seulement. |
 | `GET /v1/me/sessions` | Session récente ; jusqu’à 100 sessions actives du compte pour ce RP, session courante en premier. Identifiant de gestion aléatoire, `current`, clé interne et dates seulement. |
 | `DELETE /v1/me/sessions/{id}` | Session récente ; révoque une autre session active du même compte, sans retirer sa clé. Pour la session courante utiliser `logout`. |
@@ -70,10 +71,10 @@ Préfixe : `/v1/organizations/{org}/workspaces/{workspace}/channels`. Les identi
 | `GET` / `POST` sur le préfixe | Canaux visibles / création avec `{ "title": "Produit", "private": true }` ; le créateur devient participant. |
 | `POST /{channel}/join` | Rejoindre un canal public de son espace. Pas d’auto-adhésion privée. |
 | `POST /{channel}/messages` | `{ "text": "Bonjour", "thread_id": null }` ; `Idempotency-Key` UUID obligatoire. Omettre le fil ou fournir son ID pour répondre. Même clé et contenu : même ID ; contenu différent : 409. Maximum 16 Kio UTF-8. |
-| `GET /{channel}/messages` | Filtre facultatif `thread_id`, recherche lexicale `q`, 100 messages par page. `after` sur `seq` : ordre croissant (défaut, depuis 0). `before` : du plus récent au plus ancien ; partir de `last_seq` + 1 pour ouvrir un canal sur ses derniers messages. Les deux ensemble : 422. |
+| `GET /{channel}/messages` | Filtre facultatif `thread_id`, recherche lexicale `q`, 100 messages par page. `after` sur `seq` : ordre croissant (défaut, depuis 0). `before` : du plus récent au plus ancien ; partir de `last_seq` + 1 pour ouvrir un canal sur ses derniers messages. Les deux ensemble : 422. `roots=true` ne garde que le premier message de chaque fil. Chaque message porte `reacted` (ses propres réactions) et `thread` (nombre de réponses, dernière date, trois auteurs au plus), `null` pour une réponse. |
 | `PATCH /{channel}/messages/{message}` | `{ "text": "Correction" }`, auteur uniquement. `If-Match: "1"` pour modifier la version 1. Version périmée : 412, absente : 428. |
 | `DELETE /{channel}/messages/{message}` | Même précondition. Remplace le corps par `null` sans supprimer le fil ni ses réponses. |
-| `GET /{channel}/changes?after=0` | 100 changements au maximum. Reprendre après le dernier `seq` du flux, distinct du curseur d’historique. `version` est la version de l’événement ; `current_version` et `text` reflètent l’état courant. |
+| `GET /{channel}/changes?after=0` | 100 changements au maximum. Reprendre après le dernier `seq` du flux, distinct du curseur d’historique. `version` est la version de l’événement ; `current_version` et `text` reflètent l’état courant, comme `created_at`, `reacted` et `thread`. Une réponse ne produit pas de changement sur le premier message de son fil : relire son résumé avec `thread_id` et `roots=true`. |
 
 Chaque écriture de message ajoute un changement et une référence dans l’outbox dans la même transaction. Aucun worker de livraison ni historique des anciens textes à ce stade. Le filtre `q` de l’historique est lexical (`simple`). Les canaux privés ne sont visibles que des participants, y compris pour un administrateur. Voir [migration 4](../backend/migrations/0004_messaging.sql).
 

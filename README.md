@@ -21,6 +21,8 @@ docker compose run --build --rm backend
 
 Cette commande exécute les contrôles Rust puis quitte. Pour tester les migrations et l’isolation sur PostgreSQL jetable, lancer séparément `sh backend/test-postgres.sh`. Voir le [guide backend](backend/README.md) et le [modèle de sécurité SQL](docs/postgres.md).
 
+Pour essayer le client web avec l’API locale, suivre le [guide du client](frontend/README.md#lancer-avec-le-serveur).
+
 ## Premier parcours visé
 
 1. Un administrateur simule une migration Slack et vérifie les écarts avant publication.
