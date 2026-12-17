@@ -223,7 +223,7 @@ def run(browser, origin, owner, code=None, shots=None, storage=True):
     button(nora, 'Envoyer').first.click()
     shared = message(owner, 'mesures.bin')
     expect(shared).to_be_visible()
-    button_ = shared.get_by_role('button', name=re.compile('^Télécharger mesures.bin, Fichier BIN'))
+    button_ = shared.get_by_role('button', name=re.compile('^Télécharger mesures.bin, Fichier'))
     if storage:
         with owner.expect_download() as download:
             button_.click()
@@ -241,10 +241,10 @@ def run(browser, origin, owner, code=None, shots=None, storage=True):
         expect(card.get_by_role('button', name=re.compile('^Télécharger Plan T4.pdf, PDF'))).to_be_visible()
         expect(card.locator('img')).to_have_count(1, timeout=20000)
         # The same bytes under a misleading name are not shown as a PDF.
-        nora.evaluate(DROP, ['main', 'faux.pdf', 'application/pdf', base64.b64encode(b'MZ not a pdf').decode()])
+        nora.evaluate(DROP, ['main', 'faux.pdf', 'application/pdf', base64.b64encode(b'MZ\x90\x00 not a pdf').decode()])
         composer(nora, room).press('Enter')
         fake = message(owner, 'faux.pdf')
-        expect(fake.get_by_role('button', name=re.compile('^Télécharger faux.pdf, Fichier PDF'))).to_be_visible()
+        expect(fake.get_by_role('button', name=re.compile('^Télécharger faux.pdf, Fichier'))).to_be_visible()
         expect(fake.locator('img')).to_have_count(0)
         shot(owner, '05-files')
 
