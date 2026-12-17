@@ -19,6 +19,7 @@ pub(super) fn routes() -> Router<App> {
         .merge(missions::routes())
         .route("/search", post(search))
         .route("/inbox", get(inbox))
+        .route("/channels/{channel}/export", post(export))
         .route("/channels", get(list).post(create))
         .route("/channels/{channel}/join", post(join))
         .route("/channels/{channel}/read-state", patch(read_state))
@@ -65,6 +66,43 @@ async fn scope<'a>(app: &'a App, headers: &HeaderMap, org: Uuid, id: Uuid) -> Ap
         id: id.try_into().map_err(|_| StatusCode::NOT_FOUND)?,
     };
     Ok(Workspace::new(&app.data, actor, key))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExportPage {
+    #[serde(default)]
+    after: i64,
+    snapshot: Option<i64>,
+}
+async fn export(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(t): Path<Target>,
+    Json(body): Json<ExportPage>,
+) -> Api<axum::response::Response> {
+    use axum::{http::header, response::IntoResponse};
+    let rows = members::recent(&app, &headers, t.org, t.workspace)
+        .await?
+        .export_page(t.channel, body.after, body.snapshot)
+        .await
+        .map_err(status)?;
+    let mut output = Vec::new();
+    for record in rows {
+        serde_json::to_writer(&mut output, &record)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        output.push(b'\n');
+    }
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/x-ndjson"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"channel.jsonl\"",
+            ),
+        ],
+        output,
+    )
+        .into_response())
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

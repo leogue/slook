@@ -135,6 +135,45 @@ impl<'a> Workspace<'a> {
         Ok(items)
     }
 
+    /// Export only a current participant's visible history, never account or membership records.
+    pub async fn export_page(
+        &self,
+        channel: Uuid,
+        after: i64,
+        snapshot: Option<i64>,
+    ) -> Result<Vec<Value>> {
+        if after < 0 || (after > 0 && snapshot.is_none()) || snapshot.is_some_and(|s| s < after) {
+            return Err(Error::Invalid);
+        }
+        let mut tx = self.transaction().await?;
+        let (head, header, mut records) =
+            sqlx::query_as::<_, (i64, Value, Value)>(include_str!("messaging/export.sql"))
+                .bind(self.org())
+                .bind(self.id())
+                .bind(channel)
+                .bind(after)
+                .bind(snapshot)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(Error::Invisible)?;
+        tx.commit().await?;
+        if snapshot.is_some_and(|s| s != head) {
+            return Err(Error::Stale);
+        }
+        let items = records.as_array_mut().ok_or(Error::Unavailable)?;
+        let more = items.len() > 25;
+        items.truncate(25);
+        let next = if more {
+            items.last().and_then(|item| item["seq"].as_i64())
+        } else {
+            None
+        };
+        let mut page = vec![header];
+        page.append(items);
+        page.push(serde_json::json!({"type":"page_end","next_after":next,"snapshot":head}));
+        Ok(page)
+    }
+
     pub async fn channels(&self) -> Result<Vec<Value>> {
         let mut tx = self.transaction().await?;
         let visible = sqlx::query_scalar::<_, bool>(

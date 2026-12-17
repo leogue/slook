@@ -108,7 +108,18 @@ async fn posts_replies_revisions_and_revocation() {
         bob.changes(private, 1).await.unwrap()[0]["attachment"]["bytes"],
         5
     );
+    let page = bob.export_page(private, 0, None).await.unwrap();
+    assert_eq!(page[1]["attachment"]["text"], "draft");
+    assert!(page[1].get("account_id").is_none());
+    assert_eq!(
+        other.export_page(private, 0, None).await,
+        Err(Error::Invisible)
+    );
     alice.channel_member(private, key(10), false).await.unwrap();
+    assert_eq!(
+        bob.export_page(private, 0, Some(2)).await,
+        Err(Error::Invisible)
+    );
     assert_eq!(
         bob.download(private, private_post, doc).await,
         Err(Error::Invisible)
@@ -467,6 +478,10 @@ async fn posts_replies_revisions_and_revocation() {
     tx.commit().await.unwrap();
     let fresh = alice.direct(&[key(10)]).await.unwrap();
     assert_ne!(fresh, direct);
+    assert_eq!(
+        alice.export_page(direct, 0, None).await,
+        Err(Error::Invisible)
+    );
     bob.read_state(fresh, None, Some(true)).await.unwrap();
     alice
         .post(fresh, key(25), None, "silent".into())
@@ -486,6 +501,29 @@ async fn posts_replies_revisions_and_revocation() {
         Err(Error::Invisible)
     );
     assert!(bob.inbox(None).await.unwrap().is_empty());
+    for n in 100..125 {
+        alice
+            .post(fresh, key(n), None, "line\nnext".into())
+            .await
+            .unwrap();
+    }
+    let page = alice.export_page(fresh, 0, None).await.unwrap();
+    assert_eq!(page.len(), 27);
+    assert_eq!(page[2]["text"], serde_json::Value::Null);
+    assert!(page[2]["attachment"].is_null());
+    let head = page[0]["snapshot"].as_i64().unwrap();
+    let after = page[26]["next_after"].as_i64().unwrap();
+    let tail = alice.export_page(fresh, after, Some(head)).await.unwrap();
+    assert_eq!(tail.len(), 4);
+    assert!(tail[3]["next_after"].is_null());
+    alice
+        .post(fresh, key(125), None, "later".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        alice.export_page(fresh, after, Some(head)).await,
+        Err(Error::Stale)
+    );
     assert_eq!(
         alice.messages(direct, 0, None, None).await,
         Err(Error::Invisible)

@@ -56,6 +56,12 @@ La branche vectorielle expérimentale accepte aussi `semantic: {model, vector}` 
 
 `PATCH /channels/{channel}/read-state` accepte `{"read_seq":12,"muted":true}` ou un seul des deux champs. Le serveur renvoie `read_seq` après mise à jour. Le curseur ne recule jamais et ne peut pas dépasser `last_seq`. Une synchronisation en arrière-plan ne doit pas marquer les messages comme lus. La sourdine est une préférence privée, sans effet sur la synchronisation ni sur le décompte ; aucun service de notification externe n’est encore connecté.
 
+## Export JSONL d’une conversation
+
+`POST /v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/export` exige une participation active et une authentification de moins de cinq minutes à chaque page. Envoyer `{}` pour démarrer. Le fichier `channel.jsonl` contient une ligne `channel` (`format_version: 1`), jusqu’à 25 lignes `message`, puis une ligne `page_end`. Tant que `next_after` n’est pas nul, renvoyer `{"after": <next_after>, "snapshot": <snapshot>}`. Si le curseur du canal change, `412` impose de recommencer. Une page sans `page_end` est incomplète.
+
+Les messages incluent les identifiants locaux, le fil, la date, la séquence, la version, le texte courant, les compteurs de réactions et le texte de la pièce jointe avec son empreinte. Les suppressions ont un texte nul. Ni session, ni profil global, ni ancienne révision ne sont exportés. Protéger ces fichiers confidentiels : une révocation ne peut pas effacer une copie déjà téléchargée. Il ne s’agit pas d’une sauvegarde complète ni d’un format de réimportation validé.
+
 ## Pièces jointes texte
 
 Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/attachment` :

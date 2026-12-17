@@ -12,6 +12,7 @@ Point de départ : [README du projet](../README.md). Sauf indication explicite, 
 | Comment tester le schéma et l’isolation PostgreSQL ? | [Migrations, RLS et rôles](postgres.md) |
 | Que vérifie WebAuthn avant la création d’une session ? | [Passkeys et menaces](passkeys.md) |
 | Comment démarrer le serveur et utiliser ses routes ? | [API locale](api.md) |
+| Comment récupérer les messages et pièces jointes accessibles ? | [Export JSONL par conversation](api.md#export-jsonl-dune-conversation) |
 | Comment sont enregistrées les clés et révoquées les sessions ? | [Identité persistante](sessions.md) |
 | Qui peut voir quoi ? Que protège réellement le post-quantique ? | [Sécurité et menaces](security.md) |
 | Comment chercher sans exposer de canaux privés ? | [Recherche et protocole pgvector](search.md) |
