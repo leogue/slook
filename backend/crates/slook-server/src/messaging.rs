@@ -6,6 +6,7 @@ use axum::{extract::Query, routing::patch};
 use serde::Deserialize;
 use slook_storage::messaging::{Error, Workspace};
 mod attachments;
+mod channels;
 mod files;
 mod imports;
 mod index;
@@ -17,6 +18,7 @@ pub(super) use members::workspaces;
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .merge(attachments::routes())
+        .merge(channels::routes())
         .merge(files::routes())
         .merge(imports::routes())
         .merge(index::routes())
@@ -382,6 +384,14 @@ async fn remove(
 ) -> Api<Json<Value>> {
     revise(&app, &headers, t, None).await
 }
+fn expected_version(headers: &HeaderMap) -> Api<i64> {
+    single(headers, "if-match")?
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .and_then(|v| v.parse::<i64>().ok())
+        .filter(|v| *v > 0)
+        .ok_or(StatusCode::BAD_REQUEST)
+}
 async fn revise(
     app: &App,
     headers: &HeaderMap,
@@ -389,13 +399,7 @@ async fn revise(
     text: Option<&str>,
 ) -> Api<Json<Value>> {
     let target = scope(app, headers, t.org, t.workspace).await?;
-    let tag = single(headers, "if-match")?;
-    let expected = tag
-        .strip_prefix('"')
-        .and_then(|v| v.strip_suffix('"'))
-        .and_then(|v| v.parse::<i64>().ok())
-        .filter(|v| *v > 0)
-        .ok_or(StatusCode::BAD_REQUEST)?;
+    let expected = expected_version(headers)?;
     let version = target
         .revise(t.channel, t.message, expected, text)
         .await

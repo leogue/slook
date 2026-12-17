@@ -1,5 +1,6 @@
 //! Workspace-scoped conversations. Only the authenticated account crosses the API boundary.
 mod attachments;
+mod channels;
 pub mod files;
 mod imports;
 mod members;
@@ -190,6 +191,15 @@ impl<'a> Workspace<'a> {
     }
 
     pub async fn channels(&self) -> Result<Vec<Value>> {
+        self.channel_rows(None).await
+    }
+    pub async fn channel(&self, id: Uuid) -> Result<Value> {
+        self.channel_rows(Some(id))
+            .await?
+            .pop()
+            .ok_or(Error::Invisible)
+    }
+    async fn channel_rows(&self, id: Option<Uuid>) -> Result<Vec<Value>> {
         let mut tx = self.transaction().await?;
         let visible = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT FROM slook.workspace WHERE org_id=$1 AND id=$2)",
@@ -202,20 +212,25 @@ impl<'a> Workspace<'a> {
             return Err(Error::Invisible);
         }
         let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',c.id,'title',c.title,'kind',c.kind,'archived',c.archived,'direct_members',c.direct_members,
+            'topic',c.topic,'description',c.description,'settings_version',c.settings_version,'posting',c.posting,
+            'role',CASE WHEN c.kind IN ('public_channel','private_channel') AND p.principal_id IS NOT NULL THEN
+                CASE WHEN c.creator_id=p.principal_id THEN 'owner' WHEN p.manager THEN 'manager' ELSE 'participant' END END,
+            'favorite',p.favorite,'section',p.section,'can_post',p.principal_id IS NOT NULL AND NOT c.archived
+                AND (c.posting='participants' OR p.manager OR c.creator_id=p.principal_id),
             'joined',p.principal_id IS NOT NULL,'read_seq',p.read_seq,'muted',p.muted,'last_seq',c.last_seq,
             'unread',CASE WHEN p.principal_id IS NOT NULL THEN (SELECT count(*) FROM slook.message m
               WHERE m.org_id=c.org_id AND m.conversation_id=c.id AND m.seq>p.read_seq
               AND m.author_id<>p.principal_id AND m.body IS NOT NULL) END)
             FROM slook.conversation c LEFT JOIN slook.participant p ON (p.org_id,p.conversation_id)=(c.org_id,c.id)
-            WHERE c.org_id=$1 AND c.workspace_id=$2 ORDER BY c.id")
-            .bind(self.org()).bind(self.id()).fetch_all(&mut *tx).await?;
+            WHERE c.org_id=$1 AND c.workspace_id=$2 AND ($3::uuid IS NULL OR c.id=$3) ORDER BY c.id")
+            .bind(self.org()).bind(self.id()).bind(id).fetch_all(&mut *tx).await?;
         tx.commit().await?;
         Ok(rows)
     }
 
     pub async fn create(&self, title: &str, private: bool) -> Result<Uuid> {
         let name = title.trim();
-        if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+        if !slook_domain::channel::valid_title(name) {
             return Err(Error::Invalid);
         }
         let id = Uuid::now_v7();

@@ -2,6 +2,7 @@
 //! Callers load current facts from trusted storage, never from a request body.
 
 pub mod access;
+pub mod channel;
 pub mod ids;
 pub mod messaging;
 pub mod mission;
