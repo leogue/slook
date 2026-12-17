@@ -422,15 +422,9 @@ function SpaceSwitcher() {
         aria-haspopup="menu"
         aria-label={`Espace : ${label}. Changer d’espace`}
         onClick={(event) => menu.current?.open(event.currentTarget, 'start')}
-        className="state-layer motion-shape focus-ring flex h-9 max-w-64 min-w-0 items-center gap-2 justify-self-start rounded-sm pr-2 pl-1 text-left enabled:active:rounded-xs"
+        className="state-layer motion-shape focus-ring flex h-9 max-w-40 min-w-0 items-center gap-2 sm:max-w-64 justify-self-start rounded-sm px-2 text-left enabled:active:rounded-xs"
       >
-        <span
-          aria-hidden="true"
-          className="grid size-7 shrink-0 place-items-center rounded-xs bg-primary text-label text-on-primary"
-        >
-          {[...label][0]?.toLocaleUpperCase('fr') ?? '·'}
-        </span>
-        <span className="hidden min-w-0 flex-col sm:flex">
+        <span className="flex min-w-0 flex-col">
           <span className="truncate text-label text-ink">{label}</span>
           {current && current.org_name !== label && (
             <span className="truncate text-label-sm text-ink-muted">{current.org_name}</span>
