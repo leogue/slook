@@ -618,7 +618,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Joindre un fichier binaire */
+        /**
+         * Joindre un fichier binaire
+         * @description Le serveur déduit `media_type` des premiers octets (PDF, PNG, JPEG, GIF, WebP, ZIP, texte UTF-8, sinon `application/octet-stream`).
+         */
         put: operations["uploadFile"];
         post?: never;
         delete?: never;
@@ -640,6 +643,26 @@ export interface paths {
         post?: never;
         /** Retirer un fichier */
         delete: operations["deleteFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file/{file}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Aperçu de la première page d’un PDF
+         * @description PNG de la première page, au plus 800 pixels de côté, rendu une fois par le service PDFium isolé puis conservé. `404` pour un fichier qui n’est pas un PDF, ou si le rendu est désactivé ou refusé : afficher le fichier sans aperçu.
+         */
+        get: operations["previewFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1848,6 +1871,10 @@ export interface components {
             bytes: number;
             /** Format: uuid */
             id: string;
+            /** @enum {string} */
+            media_type: "application/pdf" | "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/zip" | "text/plain" | "application/octet-stream";
+            /** @description Nom donné au dépôt, vide s’il n’y en a pas. */
+            name: string;
             sha256: string;
         };
         SuspendedMember: {
@@ -3557,7 +3584,10 @@ export interface operations {
     };
     uploadFile: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Nom affiché du fichier : sans chemin, sans caractère de contrôle ni d’inversion de sens. Le type ne dépend jamais du nom. */
+                name?: string;
+            };
             header?: never;
             path: {
                 channel: string;
@@ -3653,6 +3683,37 @@ export interface operations {
             401: components["responses"]["E401"];
             403: components["responses"]["E403"];
             404: components["responses"]["E404"];
+            503: components["responses"]["E503"];
+        };
+    };
+    previewFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel: string;
+                file: string;
+                message: string;
+                org: string;
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Succès. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": Blob;
+                };
+            };
+            400: components["responses"]["E400"];
+            401: components["responses"]["E401"];
+            404: components["responses"]["E404"];
+            429: components["responses"]["E429"];
             503: components["responses"]["E503"];
         };
     };

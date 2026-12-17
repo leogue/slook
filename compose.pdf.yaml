@@ -22,3 +22,6 @@ services:
 networks:
   rendering:
     internal: true
+  # Same definition as compose.clipstral.yaml: PDF previews work without the encoder.
+  inference:
+    internal: true

@@ -1,6 +1,6 @@
 import type { ChatAuthor, ChatMessage } from '#ui';
 import type { ApiMessage, Channel, Member } from './api';
-import type { Outgoing } from './session';
+import { type Outgoing, safeFileName } from './session';
 
 export function initialsOf(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -29,7 +29,8 @@ export function toChatMessage(
   return {
     id: message.id,
     authorId: message.author_id,
-    text: message.text,
+    // A file sent alone carries its name as text: the card already shows it.
+    text: message.file?.name && message.text === message.file.name ? '' : message.text,
     sentAt: new Date(message.created_at),
     edited: message.version > 1,
     reactions: Object.entries(message.reactions).map(([emoji, count]) => ({
@@ -48,9 +49,28 @@ export function toChatMessage(
     pinned: message.pinned,
     saved: message.saved,
     mentions: message.mentions.map((id) => authorOf(id).name),
-    files: [message.file, message.attachment].flatMap((file) =>
-      file ? [{ id: file.id, bytes: file.bytes }] : [],
-    ),
+    files: [
+      ...(message.file
+        ? [
+            {
+              id: message.file.id,
+              bytes: message.file.bytes,
+              name: message.file.name || undefined,
+              mediaType: message.file.media_type,
+            },
+          ]
+        : []),
+      ...(message.attachment
+        ? [
+            {
+              id: message.attachment.id,
+              bytes: message.attachment.bytes,
+              name: 'document.txt',
+              mediaType: 'text/plain',
+            },
+          ]
+        : []),
+    ],
   };
 }
 
@@ -58,10 +78,13 @@ export function outgoingToChat(entry: Outgoing, me: string): ChatMessage {
   return {
     id: entry.key,
     authorId: me,
-    text: entry.text,
+    text: entry.file && entry.text === safeFileName(entry.file.name) ? '' : entry.text,
     sentAt: entry.at,
     status: entry.status === 'sent' ? 'sending' : entry.status,
     reactions: [],
+    files: entry.file
+      ? [{ id: `${entry.key}-file`, bytes: entry.file.size, name: entry.file.name }]
+      : [],
   };
 }
 

@@ -6737,6 +6737,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "Nom affiché du fichier : sans chemin, sans caractère de contrôle ni d’inversion de sens. Le type ne dépend jamais du nom."
           }
         ],
         "requestBody": {
@@ -6797,7 +6807,8 @@
           "503": {
             "$ref": "#/components/responses/E503"
           }
-        }
+        },
+        "description": "Le serveur déduit `media_type` des premiers octets (PDF, PNG, JPEG, GIF, WebP, ZIP, texte UTF-8, sinon `application/octet-stream`)."
       }
     },
     "/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file/{file}": {
@@ -7963,6 +7974,91 @@
             "$ref": "#/components/responses/E503"
           }
         }
+      }
+    },
+    "/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file/{file}/preview": {
+      "get": {
+        "operationId": "previewFile",
+        "tags": [
+          "fichiers"
+        ],
+        "summary": "Aperçu de la première page d’un PDF",
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "message",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "description": "PNG de la première page, au plus 800 pixels de côté, rendu une fois par le service PDFium isolé puis conservé. `404` pour un fichier qui n’est pas un PDF, ou si le rendu est désactivé ou refusé : afficher le fichier sans aperçu."
       }
     }
   },
@@ -9969,12 +10065,31 @@
           },
           "sha256": {
             "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Nom donné au dépôt, vide s’il n’y en a pas."
+          },
+          "media_type": {
+            "type": "string",
+            "enum": [
+              "application/pdf",
+              "image/png",
+              "image/jpeg",
+              "image/gif",
+              "image/webp",
+              "application/zip",
+              "text/plain",
+              "application/octet-stream"
+            ]
           }
         },
         "required": [
           "id",
           "bytes",
-          "sha256"
+          "sha256",
+          "name",
+          "media_type"
         ]
       },
       "SuspendedMember": {

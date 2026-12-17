@@ -3,6 +3,7 @@
 Only what is on screen counts here: no call to the API, no access to the client's state.
 """
 
+import base64
 import re
 
 from playwright.sync_api import expect
@@ -65,6 +66,16 @@ def composer(page, name):
 def say(page, where, text):
     composer(page, where).fill(text)
     composer(page, where).press('Enter')
+
+
+DROP = '''async ([selector, name, type, b64]) => {
+  const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const data = new DataTransfer();
+  data.items.add(new File([bytes], name, { type }));
+  const target = document.querySelector(selector);
+  for (const kind of ['dragenter', 'dragover', 'drop'])
+    target.dispatchEvent(new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data }));
+}'''
 
 
 def message(page, text):
@@ -212,13 +223,30 @@ def run(browser, origin, owner, code=None, shots=None, storage=True):
     button(nora, 'Envoyer').first.click()
     shared = message(owner, 'mesures.bin')
     expect(shared).to_be_visible()
-    button_ = shared.get_by_role('button', name=re.compile('Télécharger le fichier'))
+    button_ = shared.get_by_role('button', name=re.compile('^Télécharger mesures.bin, Fichier BIN'))
     if storage:
         with owner.expect_download() as download:
             button_.click()
         assert download.value.suggested_filename == 'mesures.bin', download.value.suggested_filename
         with open(download.value.path(), 'rb') as file:
             assert file.read() == content
+        # A PDF dropped on the conversation: its kind comes from the bytes, and the first
+        # page is rendered by the isolated service when the stack runs it.
+        from browser import synthetic_pdf  # browser.py imports this module first
+
+        nora.evaluate(DROP, ['main', 'Plan T4.pdf', 'application/pdf', synthetic_pdf()])
+        expect(button(nora, 'Retirer Plan T4.pdf')).to_be_visible()
+        composer(nora, room).press('Enter')
+        card = message(owner, 'Plan T4.pdf')
+        expect(card.get_by_role('button', name=re.compile('^Télécharger Plan T4.pdf, PDF'))).to_be_visible()
+        expect(card.locator('img')).to_have_count(1, timeout=20000)
+        # The same bytes under a misleading name are not shown as a PDF.
+        nora.evaluate(DROP, ['main', 'faux.pdf', 'application/pdf', base64.b64encode(b'MZ not a pdf').decode()])
+        composer(nora, room).press('Enter')
+        fake = message(owner, 'faux.pdf')
+        expect(fake.get_by_role('button', name=re.compile('^Télécharger faux.pdf, Fichier PDF'))).to_be_visible()
+        expect(fake.locator('img')).to_have_count(0)
+        shot(owner, '05-files')
 
     # What was being written follows the person to another page.
     composer(owner, room).fill('Brouillon en cours')

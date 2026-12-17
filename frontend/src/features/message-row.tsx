@@ -16,6 +16,7 @@ import { fileName, isDirect, kindOf, toChatMessage } from '../app/convert';
 import { useSpace } from '../app/space';
 import { createStore } from '../app/store';
 import { toast, toastError } from '../app/toast';
+import { Attachment } from './attachment';
 import { linkTo, useGo } from './navigation';
 
 type Target = { channel: Channel; message: ApiMessage };
@@ -148,23 +149,33 @@ export function MessageRow({
       }
       onCopyLink={() => copy(linkTo(org, workspace, channel.id, message.id), 'Lien copié')}
       onCopyText={() => copy(message.text ?? '', 'Message copié')}
-      onDownload={(id) =>
-        attempt(async () => {
-          const isFile = id === message.file?.id;
-          const content = isFile
-            ? await api.download(channel.id, message.id, id)
-            : await api.downloadText(channel.id, message.id, id);
-          const name = isFile ? await fileName(message.text, content) : 'document.txt';
-          // Saved, never opened here: a received file stays untrusted.
-          const url = URL.createObjectURL(
-            new Blob([content], { type: 'application/octet-stream' }),
-          );
-          Object.assign(document.createElement('a'), { href: url, download: name }).click();
-          setTimeout(() => URL.revokeObjectURL(url), 60_000);
-        })
-      }
+      renderFile={(file) => (
+        <Attachment
+          channel={channel}
+          message={message}
+          file={file}
+          onOpen={() => download(file.id)}
+        />
+      )}
+      onDownload={(id) => download(id)}
     />
   );
+
+  function download(id: string) {
+    return attempt(async () => {
+      const isFile = id === message.file?.id;
+      const content = isFile
+        ? await api.download(channel.id, message.id, id)
+        : await api.downloadText(channel.id, message.id, id);
+      const name = isFile
+        ? message.file?.name || (await fileName(message.text, content))
+        : 'document.txt';
+      // Saved, never opened here: a received file stays untrusted.
+      const url = URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' }));
+      Object.assign(document.createElement('a'), { href: url, download: name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    });
+  }
 }
 
 /** Dialogs shared by all the messages of the screen. */

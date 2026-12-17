@@ -51,6 +51,11 @@ async fn message_tools() {
 #[tokio::test]
 #[ignore = "sh backend/test-postgres.sh"]
 async fn posts_replies_revisions_and_revocation() {
+    // A long scenario: keep its state on the heap, not on the test thread's stack.
+    Box::pin(posts_scenario()).await;
+}
+
+async fn posts_scenario() {
     let (owner, app, app2) = setup("slook_chat_test").await;
     let alice = Workspace::new(&app, HUMAN.try_into().unwrap(), workspace(A));
     let repeat = Workspace::new(&app2, HUMAN.try_into().unwrap(), workspace(A));
@@ -135,12 +140,26 @@ async fn posts_replies_revisions_and_revocation() {
     );
     use slook_storage::messaging::files::Reservation;
     assert!(
-        bob.reserve_file(private, private_post, 3, &[1; 32])
-            .await
-            .is_err()
+        bob.reserve_file(
+            private,
+            private_post,
+            3,
+            &[1; 32],
+            "",
+            "application/octet-stream"
+        )
+        .await
+        .is_err()
     );
     let Reservation::Pending(failed) = alice
-        .reserve_file(private, private_post, 3, &[1; 32])
+        .reserve_file(
+            private,
+            private_post,
+            3,
+            &[1; 32],
+            "",
+            "application/octet-stream",
+        )
         .await
         .unwrap()
     else {
@@ -163,7 +182,14 @@ async fn posts_replies_revisions_and_revocation() {
         .unwrap();
     assert!(alice.collect_files(None).await.unwrap().is_empty());
     let Reservation::Pending(blob) = alice
-        .reserve_file(private, private_post, 3, &[1; 32])
+        .reserve_file(
+            private,
+            private_post,
+            3,
+            &[1; 32],
+            "",
+            "application/octet-stream",
+        )
         .await
         .unwrap()
     else {
@@ -177,7 +203,14 @@ async fn posts_replies_revisions_and_revocation() {
     );
     assert!(
         alice
-            .reserve_file(private, private_post, 3, &[1; 32])
+            .reserve_file(
+                private,
+                private_post,
+                3,
+                &[1; 32],
+                "",
+                "application/octet-stream"
+            )
             .await
             .is_err()
     );
@@ -213,7 +246,7 @@ async fn posts_replies_revisions_and_revocation() {
     assert_eq!(alice.collect_files(None).await.unwrap(), vec![failed]);
     alice.collect_files(Some(failed)).await.unwrap();
     assert!(
-        matches!(alice.reserve_file(private,private_post,3,&[1;32]).await.unwrap(),Reservation::Existing(id) if id==blob)
+        matches!(alice.reserve_file(private,private_post,3,&[1;32], "", "application/octet-stream").await.unwrap(),Reservation::Existing(id) if id==blob)
     );
     assert_eq!(
         bob.file_metadata(private, private_post, blob)
@@ -225,6 +258,7 @@ async fn posts_replies_revisions_and_revocation() {
         other.file_metadata(private, private_post, blob).await,
         Err(Error::Invisible)
     );
+    Box::pin(previews(&alice, &bob, &other, private, private_post, blob)).await;
     let generation = "clipstral-0123456789abcdef0123456789abcdef01234567";
     let embedding = [0.03125_f32; 1024];
     let multimodal = Some((generation, embedding.as_slice()));
@@ -485,7 +519,7 @@ async fn posts_replies_revisions_and_revocation() {
         Err(Error::Conflict)
     );
     let mut tx = scope(&owner, A, HUMAN).await;
-    sqlx::query("INSERT INTO slook.embedding SELECT org_id,conversation_id,id,version,'fixture-v1',array_fill(0.05::real,ARRAY[384])::public.vector FROM slook.message WHERE org_id=$1 AND conversation_id IN ($2,$3)")
+    sqlx::query("INSERT INTO slook.embedding SELECT org_id,conversation_id,id,version,'fixture-v1',array_fill(0.05::real,ARRAY[384])::public.vector FROM slook.message WHERE org_id=$1 AND conversation_id IN ($2,$3) AND body IS NOT NULL")
         .bind(A).bind(public).bind(private).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     let vector = [0.05_f32; 384];
@@ -844,7 +878,14 @@ async fn posts_replies_revisions_and_revocation() {
     assert_eq!(bob.inbox(None).await.unwrap().len(), 1);
     let file = alice.attach(fresh, ephemeral, b"text").await.unwrap();
     let Reservation::Pending(pending) = alice
-        .reserve_file(fresh, ephemeral, 4, &[2; 32])
+        .reserve_file(
+            fresh,
+            ephemeral,
+            4,
+            &[2; 32],
+            "",
+            "application/octet-stream",
+        )
         .await
         .unwrap()
     else {
@@ -892,7 +933,7 @@ async fn posts_replies_revisions_and_revocation() {
         .await
         .unwrap();
     let Reservation::Pending(image) = alice
-        .reserve_file(photos, source, 5, &[3; 32])
+        .reserve_file(photos, source, 5, &[3; 32], "", "application/octet-stream")
         .await
         .unwrap()
     else {
@@ -926,7 +967,14 @@ async fn posts_replies_revisions_and_revocation() {
         .await
         .unwrap();
     let Reservation::Pending(document) = alice
-        .reserve_file(hidden, candidate, 5, &[4; 32])
+        .reserve_file(
+            hidden,
+            candidate,
+            5,
+            &[4; 32],
+            "",
+            "application/octet-stream",
+        )
         .await
         .unwrap()
     else {
@@ -980,4 +1028,108 @@ async fn posts_replies_revisions_and_revocation() {
         alice.messages(direct, 0, None, None).await,
         Err(Error::Invisible)
     );
+}
+
+/// Name and type are shown; the preview follows the file's visibility.
+async fn previews(
+    alice: &Workspace<'_>,
+    bob: &Workspace<'_>,
+    other: &Workspace<'_>,
+    private: Uuid,
+    private_post: Uuid,
+    blob: Uuid,
+) {
+    use slook_storage::messaging::files::{Preview, Reservation};
+    let pdf_post = alice
+        .post(private, key(4242), None, "Plan T4.pdf".into())
+        .await
+        .unwrap();
+    for wrong in ["../Plan.pdf", "Plan\u{202e}fdp.exe"] {
+        assert_eq!(
+            alice
+                .reserve_file(private, pdf_post, 9, &[5; 32], wrong, "application/pdf")
+                .await
+                .err(),
+            Some(Error::Invalid)
+        );
+    }
+    assert_eq!(
+        alice
+            .reserve_file(private, pdf_post, 9, &[5; 32], "Plan T4.pdf", "text/html")
+            .await
+            .err(),
+        Some(Error::Invalid)
+    );
+    let Reservation::Pending(pdf) = alice
+        .reserve_file(
+            private,
+            pdf_post,
+            9,
+            &[5; 32],
+            "Plan T4.pdf",
+            "application/pdf",
+        )
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    alice
+        .finish_file(private, pdf_post, pdf, false)
+        .await
+        .unwrap();
+    let file = &bob.message(private, pdf_post).await.unwrap()["file"];
+    assert_eq!(
+        (&file["name"], &file["media_type"]),
+        (&"Plan T4.pdf".into(), &"application/pdf".into())
+    );
+    assert!(matches!(
+        bob.file_preview(private, pdf_post, pdf).await.unwrap(),
+        Some(Preview::Missing { size: 9, .. })
+    ));
+    let png = b"\x89PNG\r\n\x1a\npreview";
+    assert_eq!(
+        bob.keep_preview(private, pdf_post, pdf, b"<svg/>").await,
+        Err(Error::Invalid)
+    );
+    bob.keep_preview(private, pdf_post, pdf, png).await.unwrap();
+    // The first preview stays.
+    alice
+        .keep_preview(private, pdf_post, pdf, b"\x89PNG\r\n\x1a\nother")
+        .await
+        .unwrap();
+    assert!(matches!(
+        alice.file_preview(private, pdf_post, pdf).await.unwrap(),
+        Some(Preview::Stored(stored)) if stored == png
+    ));
+    assert!(
+        alice
+            .file_preview(private, private_post, blob)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // Another organization, then a person removed from the channel, see nothing.
+    assert_eq!(
+        other.file_preview(private, pdf_post, pdf).await.err(),
+        Some(Error::Invisible)
+    );
+    assert!(
+        other
+            .keep_preview(private, pdf_post, pdf, png)
+            .await
+            .is_err()
+    );
+    alice.channel_member(private, key(10), false).await.unwrap();
+    assert_eq!(
+        bob.file_preview(private, pdf_post, pdf).await.err(),
+        Some(Error::Invisible)
+    );
+    assert!(bob.keep_preview(private, pdf_post, pdf, png).await.is_err());
+    alice.channel_member(private, key(10), true).await.unwrap();
+    // Out of the way of the search counts that follow.
+    alice.revise(private, pdf_post, 1, None).await.unwrap();
+    // Deleting the message releases the file, preview included.
+    assert_eq!(alice.collect_files(None).await.unwrap(), vec![pdf]);
+    alice.collect_files(Some(pdf)).await.unwrap();
 }

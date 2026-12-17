@@ -5,7 +5,7 @@ use super::{
 use serde::Deserialize;
 use tokio::sync::Semaphore;
 
-mod pdf;
+pub(super) mod pdf;
 static INDEX: Semaphore = Semaphore::const_new(1);
 pub(super) fn routes() -> Router<App> {
     Router::new().route(

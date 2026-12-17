@@ -58,7 +58,14 @@ export type ChatMessage = {
   files?: ChatFile[];
 };
 
-export type ChatFile = { id: string; bytes: number };
+export type ChatFile = {
+  id: string;
+  bytes: number;
+  /** Name given at upload; absent for older files. */
+  name?: string;
+  /** Type the server read from the bytes. */
+  mediaType?: string;
+};
 
 export type ChatForward = {
   authorId: string;

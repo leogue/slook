@@ -31,10 +31,11 @@ import { describeError } from '../app/errors';
 import type { SpaceSession } from '../app/session';
 import { useSpace } from '../app/space';
 import { toast, toastError } from '../app/toast';
+import { DropOverlay, useFileDrop } from './attachment';
 import { ChannelDetails } from './channel-details';
 import { PeopleDialog } from './channel-dialogs';
 import { MessageList, SearchResults } from './lists';
-import { MessageBox, ReadOnlyNotice } from './message-box';
+import { MessageBox, type MessageBoxHandle, ReadOnlyNotice } from './message-box';
 import { MessageDialogs, MessageRow } from './message-row';
 import { type ChannelSearch, useGo } from './navigation';
 import { SidePanel } from './side-panel';
@@ -143,9 +144,14 @@ export function Conversation({ channel, search }: { channel: Channel; search: Ch
     };
   }, [target, loaded, messages, history, session, channel.id, go]);
 
+  const box = useRef<MessageBoxHandle>(null);
+  const canAttach = channel.joined && channel.can_post;
+  const drop = useFileDrop((files) => box.current?.attach(files));
+
   return (
     <>
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="relative flex min-w-0 flex-1 flex-col" {...(canAttach ? drop.handlers : {})}>
+        {drop.over && <DropOverlay label={`Déposer pour joindre à ${label}`} />}
         <ChannelHeader channel={channel} />
         {history.isPending ? (
           <p role="status" className="grid flex-1 place-content-center text-ink-muted">
@@ -201,6 +207,7 @@ export function Conversation({ channel, search }: { channel: Channel; search: Ch
         )}
         {channel.joined && channel.can_post ? (
           <MessageBox
+            ref={box}
             channel={channel}
             label={`Message dans ${label}`}
             placeholder={`Écrire à ${label}`}
@@ -477,6 +484,9 @@ function ThreadPanel({
     enabled: channel.joined,
   });
   const following = state.data?.following ?? false;
+  const box = useRef<MessageBoxHandle>(null);
+  const canAttach = channel.joined && channel.can_post;
+  const drop = useFileDrop((files) => box.current?.attach(files));
 
   return (
     <SidePanel
@@ -486,79 +496,83 @@ function ThreadPanel({
       closeLabel="Fermer le fil"
       onClose={() => void go.panel({})}
     >
-      {channel.joined && state.isSuccess && (
-        <div className="flex justify-end px-3 pt-2">
-          <Tooltip
-            side="bottom"
-            align="end"
-            content={
-              following
-                ? 'Vous êtes notifié de chaque nouvelle réponse. Ce fil figure dans « Fils suivis », en haut de la barre latérale.'
-                : 'Être notifié de chaque nouvelle réponse. Le fil s’ajoute à « Fils suivis », en haut de la barre latérale.'
-            }
-          >
-            <Button
-              size="sm"
-              variant="text"
-              aria-pressed={following}
-              onClick={() =>
-                void session.api
-                  .follow(channel.id, thread, !following)
-                  .then(() => session.refresh('following'))
-                  .catch(toastError)
+      <div className="relative flex min-h-0 flex-1 flex-col" {...(canAttach ? drop.handlers : {})}>
+        {drop.over && <DropOverlay label="Déposer pour joindre au fil" />}
+        {channel.joined && state.isSuccess && (
+          <div className="flex justify-end px-3 pt-2">
+            <Tooltip
+              side="bottom"
+              align="end"
+              content={
+                following
+                  ? 'Vous êtes notifié de chaque nouvelle réponse. Ce fil figure dans « Fils suivis », en haut de la barre latérale.'
+                  : 'Être notifié de chaque nouvelle réponse. Le fil s’ajoute à « Fils suivis », en haut de la barre latérale.'
               }
             >
-              {following ? (
-                <EyeClosed className="icon" aria-hidden="true" />
+              <Button
+                size="sm"
+                variant="text"
+                aria-pressed={following}
+                onClick={() =>
+                  void session.api
+                    .follow(channel.id, thread, !following)
+                    .then(() => session.refresh('following'))
+                    .catch(toastError)
+                }
+              >
+                {following ? (
+                  <EyeClosed className="icon" aria-hidden="true" />
+                ) : (
+                  <Eye className="icon" aria-hidden="true" />
+                )}
+                {following ? 'Ne plus suivre' : 'Suivre ce fil'}
+              </Button>
+            </Tooltip>
+          </div>
+        )}
+        {query.isPending ? (
+          <p role="status" className="grid flex-1 place-content-center text-ink-muted">
+            Chargement…
+          </p>
+        ) : query.isError ? (
+          <p role="alert" className="grid flex-1 place-content-center p-6 text-ink-muted">
+            {describeError(query.error)}
+          </p>
+        ) : (
+          <Timeline
+            messages={views}
+            self={me?.id}
+            target={target}
+            onTargetShown={() => void go.channel(channel.id, { thread }, true)}
+            separatorAfterFirst={Math.max(0, views.length - 1)}
+          >
+            {({ message: view, position }) => {
+              const message = byId.get(view.id);
+              return message ? (
+                <MessageRow
+                  key={view.id}
+                  channel={channel}
+                  message={message}
+                  view={view}
+                  position={position}
+                  inThread
+                />
               ) : (
-                <Eye className="icon" aria-hidden="true" />
-              )}
-              {following ? 'Ne plus suivre' : 'Suivre ce fil'}
-            </Button>
-          </Tooltip>
-        </div>
-      )}
-      {query.isPending ? (
-        <p role="status" className="grid flex-1 place-content-center text-ink-muted">
-          Chargement…
-        </p>
-      ) : query.isError ? (
-        <p role="alert" className="grid flex-1 place-content-center p-6 text-ink-muted">
-          {describeError(query.error)}
-        </p>
-      ) : (
-        <Timeline
-          messages={views}
-          self={me?.id}
-          target={target}
-          onTargetShown={() => void go.channel(channel.id, { thread }, true)}
-          separatorAfterFirst={Math.max(0, views.length - 1)}
-        >
-          {({ message: view, position }) => {
-            const message = byId.get(view.id);
-            return message ? (
-              <MessageRow
-                key={view.id}
-                channel={channel}
-                message={message}
-                view={view}
-                position={position}
-                inThread
-              />
-            ) : (
-              <Waiting key={view.id} view={view} position={position} session={session} />
-            );
-          }}
-        </Timeline>
-      )}
-      {channel.joined && channel.can_post && (
-        <MessageBox
-          channel={channel}
-          thread={thread}
-          label="Répondre dans le fil"
-          placeholder="Répondre…"
-        />
-      )}
+                <Waiting key={view.id} view={view} position={position} session={session} />
+              );
+            }}
+          </Timeline>
+        )}
+        {channel.joined && channel.can_post && (
+          <MessageBox
+            ref={box}
+            channel={channel}
+            thread={thread}
+            label="Répondre dans le fil"
+            placeholder="Répondre…"
+          />
+        )}
+      </div>
     </SidePanel>
   );
 }
