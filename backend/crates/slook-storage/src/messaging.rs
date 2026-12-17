@@ -5,6 +5,7 @@ mod imports;
 mod members;
 mod missions;
 mod projections;
+pub mod tools;
 use super::begin_scope;
 pub use projections::PdfPage;
 use serde_json::Value;
@@ -321,9 +322,22 @@ impl<'a> Workspace<'a> {
         thread: Option<Uuid>,
         text: String,
     ) -> Result<Uuid> {
+        self.publish(channel, client_key, thread, text, tools::Extras::default())
+            .await
+    }
+
+    pub async fn publish(
+        &self,
+        channel: Uuid,
+        client_key: Uuid,
+        thread: Option<Uuid>,
+        text: String,
+        mut extras: tools::Extras,
+    ) -> Result<Uuid> {
         let mut tx = self.transaction().await?;
         let (conversation, access) = self.conversation(&mut tx, channel).await?;
         let mut hash = Sha256::new();
+        extras.fingerprint(&mut hash)?;
         let destination = if let Some(id) = thread {
             let saved = sqlx::query_scalar::<_, Uuid>(
                 "SELECT id FROM slook.thread WHERE org_id=$1 AND conversation_id=$2 AND id=$3",
@@ -355,18 +369,25 @@ impl<'a> Workspace<'a> {
                 _ => Error::Invalid,
             })?;
         hash.update(post.text().as_bytes());
-        let id = sqlx::query_scalar("SELECT slook.publish($1,$2,$3,$4,$5,$6,$7,$8,$9)")
-            .bind(self.org())
-            .bind(self.id())
-            .bind(channel)
-            .bind(Uuid::from(post.thread().id))
-            .bind(post.starts_thread())
-            .bind(Uuid::from(post.id()))
-            .bind(client_key)
-            .bind(hash.finalize().to_vec())
-            .bind(post.text())
-            .fetch_one(&mut *tx)
-            .await?;
+        let id = sqlx::query_scalar(
+            "SELECT slook.publish_enriched($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
+        )
+        .bind(self.org())
+        .bind(self.id())
+        .bind(channel)
+        .bind(Uuid::from(post.thread().id))
+        .bind(post.starts_thread())
+        .bind(Uuid::from(post.id()))
+        .bind(client_key)
+        .bind(hash.finalize().to_vec())
+        .bind(post.text())
+        .bind(extras.reference.map(|r| r.kind()))
+        .bind(extras.reference.map(|r| r.message))
+        .bind(extras.reference.map(|r| r.version))
+        .bind(extras.mentions)
+        .bind(extras.mention_channel)
+        .fetch_one(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(id)
     }
@@ -453,7 +474,7 @@ impl<'a> Workspace<'a> {
         self.conversation(&mut tx, channel).await?;
         let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'thread_id',thread_id,'author_id',author_id,
             'text',body,'version',version,'seq',seq,'created_at',created_at,'reactions',slook.reactions(org_id,conversation_id,id),
-            'attachment',slook.document(org_id,conversation_id,id),'file',slook.file_info(org_id,conversation_id,id))
+            'attachment',slook.document(org_id,conversation_id,id),'file',slook.file_info(org_id,conversation_id,id)) || slook.message_tools(org_id,conversation_id,id)
             FROM slook.message WHERE org_id=$1 AND conversation_id=$2 AND seq>$3
             AND ($4::uuid IS NULL OR thread_id=$4)
             AND ($5::text IS NULL OR search_vector @@ plainto_tsquery('simple',$5)) ORDER BY seq LIMIT 100")
@@ -470,7 +491,7 @@ impl<'a> Workspace<'a> {
         self.conversation(&mut tx, channel).await?;
         let rows=sqlx::query_scalar("SELECT jsonb_build_object('seq',h.seq,'kind',h.kind,'message_id',h.message_id,
             'version',h.version,'current_version',m.version,'text',m.body,'thread_id',m.thread_id,'author_id',m.author_id,
-            'reactions',slook.reactions(m.org_id,m.conversation_id,m.id),'attachment',slook.document(m.org_id,m.conversation_id,m.id),'file',slook.file_info(m.org_id,m.conversation_id,m.id))
+            'reactions',slook.reactions(m.org_id,m.conversation_id,m.id),'attachment',slook.document(m.org_id,m.conversation_id,m.id),'file',slook.file_info(m.org_id,m.conversation_id,m.id)) || slook.message_tools(m.org_id,m.conversation_id,m.id)
             FROM slook.change_log h JOIN slook.message m ON (m.org_id,m.conversation_id,m.id)=(h.org_id,h.conversation_id,h.message_id)
             WHERE h.org_id=$1 AND h.conversation_id=$2 AND h.seq>$3 ORDER BY h.seq LIMIT 100")
             .bind(self.org()).bind(channel).bind(after).fetch_all(&mut *tx).await?;

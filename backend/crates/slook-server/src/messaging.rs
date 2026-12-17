@@ -11,6 +11,7 @@ mod imports;
 mod index;
 mod members;
 mod missions;
+mod tools;
 pub(super) use members::workspaces;
 
 pub(super) fn routes() -> Router<App> {
@@ -21,6 +22,7 @@ pub(super) fn routes() -> Router<App> {
         .merge(index::routes())
         .merge(members::routes())
         .merge(missions::routes())
+        .merge(tools::routes())
         .route("/search", post(search))
         .route("/inbox", get(inbox))
         .route("/channels/{channel}/export", post(export))
@@ -30,13 +32,13 @@ pub(super) fn routes() -> Router<App> {
         .route("/channels/{channel}/messages", get(history).post(send))
         .route(
             "/channels/{channel}/messages/{message}",
-            patch(edit).delete(remove),
+            get(tools::message).patch(edit).delete(remove),
         )
         .route("/channels/{channel}/changes", get(changes))
         .route("/channels/{channel}/live", get(crate::live::subscribe))
         .route(
             "/channels/{channel}/messages/{message}/reactions/{emoji}",
-            axum::routing::put(reaction).delete(reaction),
+            get(tools::reactors).put(reaction).delete(reaction),
         )
 }
 
@@ -195,6 +197,24 @@ async fn read_state(
 struct NewMessage {
     text: String,
     thread_id: Option<Uuid>,
+    reference: Option<Reference>,
+    #[serde(default)]
+    mentions: Vec<Uuid>,
+    #[serde(default)]
+    mention_channel: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reference {
+    kind: ReferenceKind,
+    message_id: Uuid,
+    version: i64,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ReferenceKind {
+    Quote,
+    Forward,
 }
 fn single<'a>(headers: &'a HeaderMap, name: &str) -> Api<&'a str> {
     let mut values = headers.get_all(name).iter();
@@ -214,7 +234,23 @@ async fn send(
     let key = Uuid::parse_str(single(&headers, "idempotency-key")?)
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     let id = target
-        .post(t.channel, key, body.thread_id, body.text)
+        .publish(
+            t.channel,
+            key,
+            body.thread_id,
+            body.text,
+            slook_storage::messaging::tools::Extras {
+                reference: body
+                    .reference
+                    .map(|r| slook_storage::messaging::tools::Reference {
+                        message: r.message_id,
+                        version: r.version,
+                        forward: matches!(r.kind, ReferenceKind::Forward),
+                    }),
+                mentions: body.mentions,
+                mention_channel: body.mention_channel,
+            },
+        )
         .await
         .map_err(status)?;
     app.live.signal(t.org, t.workspace, t.channel);
