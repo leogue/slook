@@ -105,6 +105,13 @@ async ([org, workspace, code, archive]) => {
     const file = await fetch(documentPath);
     check(file.headers.get('Content-Disposition').startsWith('attachment;'), 'forced download');
     check(await file.text() === 'Example', 'document bytes');
+    const exported = await fetch(path + '/export', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    check(exported.headers.get('Content-Type') === 'application/x-ndjson', 'export content type');
+    const lines = (await exported.text()).trim().split('\n').map(line => JSON.parse(line));
+    check(lines[1].text === null && lines[2].attachment.text === 'Example', 'visible export');
+    check(lines[3].type === 'page_end' && lines[3].next_after === null, 'end of export');
     await request('DELETE', documentPath, undefined, 204);
     await request('GET', documentPath, undefined, 404);
     check((await request('GET', base + '/inbox')).length === 0, 'no self notifications');
