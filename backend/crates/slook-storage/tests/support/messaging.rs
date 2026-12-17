@@ -4,6 +4,8 @@ use slook_storage::messaging::{Error, Workspace};
 use uuid::Uuid;
 #[path = "channels.rs"]
 mod channels;
+#[path = "team.rs"]
+mod team;
 #[path = "tools.rs"]
 mod tools;
 

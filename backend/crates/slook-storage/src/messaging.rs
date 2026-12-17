@@ -6,6 +6,7 @@ mod imports;
 mod members;
 mod missions;
 mod projections;
+pub mod team;
 pub mod tools;
 use super::begin_scope;
 pub use projections::PdfPage;

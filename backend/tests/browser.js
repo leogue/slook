@@ -214,6 +214,18 @@ async ([org, workspace, code, archive, pdf]) => {
     await request('DELETE', settings + '?confirm_seq=0', undefined, 204, { 'If-Match': '"7"' });
     await request('GET', settings, undefined, 404);
     await waitFor(() => archived.readyState === WebSocket.CLOSED, 'socket after channel deletion');
+    await request('PATCH', base + '/profile', { display_name: 'Synthetic', status: 'Busy' }, 204);
+    const self = (await request('GET', base + '/members')).find(member => member.self);
+    check(self.status === 'Busy' && self.display_name === 'Synthetic', 'profile');
+    const avatar = await fetch(base + '/profile/avatar', {method: 'PUT', body: new Uint8Array(16384), headers: {'Content-Type': 'application/octet-stream'}});
+    check(avatar.status === 204, 'avatar upload');
+    check((await (await fetch(`${base}/members/${self.id}/avatar`)).arrayBuffer()).byteLength === 16384, 'avatar read');
+    await request('DELETE', base + '/profile/avatar', undefined, 204);
+    const invite = await request('POST', base + '/invitations', { display_name: 'Visitor', guest: true }, 201);
+    const [pending] = await request('GET', base + '/invitations');
+    check(pending.principal_id === invite.principal_id && pending.guest && !pending.enrollment && !pending.account_id, 'invitation');
+    await request('DELETE', `${base}/invitations/${invite.principal_id}`, undefined, 204);
+    check((await request('GET', base + '/team-events'))[0].action === 'cancel_invitation', 'administrative audit');
     const keys = await request('GET', '/v1/me/passkeys');
     await request('DELETE', '/v1/me/passkeys/' + keys.ids[0], undefined, 409);
     await auth('logout', {}, 204);
