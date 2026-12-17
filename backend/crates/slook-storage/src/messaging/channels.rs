@@ -1,4 +1,4 @@
-use super::{Error, Result, Workspace};
+use super::{Error, Result, Workspace, sync::Alerts};
 use slook_domain::channel::{Change, Posting, valid_section};
 use uuid::Uuid;
 
@@ -80,19 +80,36 @@ impl Workspace<'_> {
         c: Uuid,
         favorite: Option<bool>,
         section: Option<&str>,
+        alerts: Option<Alerts>,
     ) -> Result<()> {
-        if favorite.is_none() && section.is_none() || section.is_some_and(|s| !valid_section(s)) {
+        if favorite.is_none() && section.is_none() && alerts.is_none()
+            || section.is_some_and(|s| !valid_section(s))
+        {
             return Err(Error::Invalid);
         }
         let mut tx = self.transaction().await?;
-        sqlx::query("SELECT slook.organize($1,$2,$3,$4,$5)")
-            .bind(self.org())
-            .bind(self.id())
-            .bind(c)
-            .bind(favorite)
-            .bind(section.map(str::trim))
-            .execute(&mut *tx)
-            .await?;
+        if let Some(mode) = alerts {
+            sqlx::query("SELECT slook.set_alerts($1,$2,$3,$4)")
+                .bind(self.org())
+                .bind(self.id())
+                .bind(c)
+                .bind(match mode {
+                    Alerts::Relevant => "relevant",
+                    Alerts::All => "all",
+                })
+                .execute(&mut *tx)
+                .await?;
+        }
+        if favorite.is_some() || section.is_some() {
+            sqlx::query("SELECT slook.organize($1,$2,$3,$4,$5)")
+                .bind(self.org())
+                .bind(self.id())
+                .bind(c)
+                .bind(favorite)
+                .bind(section.map(str::trim))
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }

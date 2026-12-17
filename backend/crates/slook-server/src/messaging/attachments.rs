@@ -47,7 +47,6 @@ async fn upload(
         .attach(t.channel, t.message, &data)
         .await
         .map_err(status)?;
-    app.live.signal(t.org, t.workspace, t.channel);
     Ok(Json(json!({"id":id})))
 }
 async fn download(
@@ -82,6 +81,5 @@ async fn remove(
         .detach(t.channel, t.message, t.document)
         .await
         .map_err(status)?;
-    app.live.signal(t.org, t.workspace, t.channel);
     Ok(StatusCode::NO_CONTENT)
 }

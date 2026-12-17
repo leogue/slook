@@ -10,6 +10,8 @@ import time
 
 from playwright.sync_api import sync_playwright
 
+import multiuser
+
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ORIGIN = 'https://localhost:8443'
@@ -73,13 +75,7 @@ def run():
             time.sleep(1)
         else:
             raise RuntimeError('Local API unavailable')
-        cdp = context.new_cdp_session(page)
-        cdp.send('WebAuthn.enable')
-        cdp.send('WebAuthn.addVirtualAuthenticator', {'options': {
-            'protocol': 'ctap2', 'transport': 'internal', 'hasResidentKey': True,
-            'hasUserVerification': True, 'isUserVerified': True,
-            'automaticPresenceSimulation': True,
-        }})
+        multiuser.authenticator(context, page)
         # Never pass the one-time authorization through argv or print its value.
         result = compose('run', '--rm', '--no-deps', '-T', 'migrate', 'cargo',
                          'run', '--locked', '-p', 'slook-server', '--', 'init',
@@ -107,10 +103,11 @@ def run():
 
         page.route('**/messages/*/file', interrupt_upload, times=1)
         page.evaluate(pathlib.Path(__file__).with_name('browser.js').read_text(), args)
+        multiuser.run(browser, ORIGIN, page, *args[:2])
         browser.close()
         if not outage_observed:
             raise RuntimeError('Missing S3 interruption test')
-        print('PASS: Chrome WebAuthn, messaging, RustFS outage/recovery, PDFium, synthetic embeddings, WebSocket and logout')
+        print('PASS: Chrome WebAuthn, simultaneous users, messaging, RustFS outage/recovery, PDFium, synthetic embeddings, WebSocket and logout')
 
 
 if __name__ == '__main__':

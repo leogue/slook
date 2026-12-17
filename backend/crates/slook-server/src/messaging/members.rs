@@ -114,7 +114,6 @@ async fn leave(
         .leave(c)
         .await
         .map_err(status)?;
-    app.live.signal(org, ws, c);
     Ok(StatusCode::NO_CONTENT)
 }
 async fn directory(

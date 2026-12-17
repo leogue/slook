@@ -91,6 +91,7 @@ async fn save(
     ws.mark(t.channel, t.message, Mark::Save, method == Method::PUT)
         .await
         .map_err(status)?;
+    app.live.own(t.org, t.workspace, &ws);
     Ok(StatusCode::NO_CONTENT)
 }
 async fn pin(
@@ -103,7 +104,6 @@ async fn pin(
     ws.mark(t.channel, t.message, Mark::Pin, method == Method::PUT)
         .await
         .map_err(status)?;
-    app.live.signal(t.org, t.workspace, t.channel);
     Ok(StatusCode::NO_CONTENT)
 }
 async fn pins(
@@ -144,6 +144,7 @@ async fn watch(
     ws.watch(c, t, method == Method::PUT)
         .await
         .map_err(status)?;
+    app.live.own(org, w, &ws);
     Ok(StatusCode::NO_CONTENT)
 }
 async fn following(
@@ -189,6 +190,7 @@ async fn write_draft(
         .write_draft(t.channel, q.thread_id, body.revision, Some(&body.text))
         .await
         .map_err(status)?;
+    app.live.own(t.org, t.workspace, &ws);
     Ok(Json(json!({"revision":revision})))
 }
 async fn delete_draft(
@@ -206,5 +208,6 @@ async fn delete_draft(
     ws.write_draft(t.channel, q.thread_id, Some(revision), None)
         .await
         .map_err(status)?;
+    app.live.own(t.org, t.workspace, &ws);
     Ok(StatusCode::NO_CONTENT)
 }
