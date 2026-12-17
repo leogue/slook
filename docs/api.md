@@ -56,6 +56,16 @@ La branche vectorielle expérimentale accepte aussi `semantic: {model, vector}` 
 
 `PATCH /channels/{channel}/read-state` accepte `{"read_seq":12,"muted":true}` ou un seul des deux champs. Le serveur renvoie `read_seq` après mise à jour. Le curseur ne recule jamais et ne peut pas dépasser `last_seq`. Une synchronisation en arrière-plan ne doit pas marquer les messages comme lus. La sourdine est une préférence privée, sans effet sur la synchronisation ni sur le décompte ; aucun service de notification externe n’est encore connecté.
 
+## Pièces jointes texte
+
+Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/attachment` :
+
+- `PUT` avec `Content-Type: text/plain` et le contenu brut UTF-8 (1 à 65 536 octets). Auteur participant uniquement. Renvoie `id` ; même contenu, même résultat. Un autre contenu renvoie `409` tant que le précédent n’est pas retiré.
+- `GET /{document}` exige encore l’accès au message et force le téléchargement comme `document.txt`, jamais un affichage intégré. `DELETE /{document}` est réservé à l’auteur participant. La suppression du message supprime aussi le fichier.
+- Le champ `attachment` de l’historique et des changements contient `id`, `bytes` et `sha256` ou `null`. L’ajout et le retrait avancent le curseur (`kind: attachment`), pas la version du texte. Aucun contenu de fichier dans la recherche ou les missions.
+
+Pilote limité à un document par message dans PostgreSQL. Ni stockage objet externe, ni détection de logiciels malveillants, ni chiffrement par organisation de ces octets. Un document téléchargé reste une entrée non fiable.
+
 ## Notifications internes
 
 `GET /v1/organizations/{org}/workspaces/{workspace}/inbox` liste au plus 50 notifications non lues du compte courant, par `message_id` décroissant. Pour la page suivante, passer le dernier identifiant dans `?before={message_id}`. Recharger la première page pour les nouveautés. Les entrées contiennent `reason`, `channel_id`, `message_id`, `thread_id`, `seq` et `created_at`, jamais une copie du texte.

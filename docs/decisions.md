@@ -37,3 +37,7 @@ L’organisation est le tenant PostgreSQL et l’espace est un périmètre de co
 ## ADR-009 — Passkeys découvrables et état de cérémonie côté serveur
 
 Préférer une connexion sans identifiant à une recherche de compte par e-mail qui risquerait de divulguer des inscriptions. Tester `webauthn-rs` dans `slook-auth`, indépendamment des rôles et du stockage SQL. Un seul RP par installation et une origine HTTPS configurée, sans sous-domaines implicites. Un flux serveur contient au plus un challenge, consommé même en cas d’échec ; ni état client signé ni bascule vers un mot de passe. Coût : recommencer après un redémarrage, départager les onglets concurrents, et valider sur navigateurs et clés physiques la prise en charge du flux découvrable. Pour plusieurs réplicas, établir une stratégie de consommation exclusive avant exposition. Voir le [contrat des passkeys](passkeys.md).
+
+## ADR-010 — Pièce jointe texte transactionnelle pour le pilote (proposé)
+
+Limiter le pilote à un document texte UTF-8 de 64 Kio par message. Garder les octets dans PostgreSQL sous RLS évite les objets orphelins et rend atomiques le rattachement, la suppression et la synchronisation. Coût : WAL et sauvegardes plus volumineux. Avant les fichiers binaires ou plus grands, prévoir stockage objet privé, chiffrement par organisation, quotas, quarantaine, analyse et purge. Ne pas généraliser cette solution aux médias.
