@@ -16,6 +16,7 @@ pub(super) fn routes() -> Router<App> {
         .merge(members::routes())
         .merge(missions::routes())
         .route("/search", post(search))
+        .route("/inbox", get(inbox))
         .route("/channels", get(list).post(create))
         .route("/channels/{channel}/join", post(join))
         .route("/channels/{channel}/read-state", patch(read_state))
@@ -62,6 +63,25 @@ async fn scope<'a>(app: &'a App, headers: &HeaderMap, org: Uuid, id: Uuid) -> Ap
         id: id.try_into().map_err(|_| StatusCode::NOT_FOUND)?,
     };
     Ok(Workspace::new(&app.data, actor, key))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InboxPage {
+    before: Option<Uuid>,
+}
+async fn inbox(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((org, ws)): Path<(Uuid, Uuid)>,
+    Query(page): Query<InboxPage>,
+) -> Api<Json<Vec<Value>>> {
+    Ok(Json(
+        scope(&app, &headers, org, ws)
+            .await?
+            .inbox(page.before)
+            .await
+            .map_err(status)?,
+    ))
 }
 async fn list(
     State(app): State<App>,

@@ -56,6 +56,12 @@ La branche vectorielle expérimentale accepte aussi `semantic: {model, vector}` 
 
 `PATCH /channels/{channel}/read-state` accepte `{"read_seq":12,"muted":true}` ou un seul des deux champs. Le serveur renvoie `read_seq` après mise à jour. Le curseur ne recule jamais et ne peut pas dépasser `last_seq`. Une synchronisation en arrière-plan ne doit pas marquer les messages comme lus. La sourdine est une préférence privée, sans effet sur la synchronisation ni sur le décompte ; aucun service de notification externe n’est encore connecté.
 
+## Notifications internes
+
+`GET /v1/organizations/{org}/workspaces/{workspace}/inbox` liste au plus 50 notifications non lues du compte courant, par `message_id` décroissant. Pour la page suivante, passer le dernier identifiant dans `?before={message_id}`. Recharger la première page pour les nouveautés. Les entrées contiennent `reason`, `channel_id`, `message_id`, `thread_id`, `seq` et `created_at`, jamais une copie du texte.
+
+Un nouveau direct (`direct`) ou une réponse au message racine de l’utilisateur (`reply`) déclenche la notification. Pas de notification pour ses propres messages, les réactions, les modifications ou l’import. La sourdine masque les entrées existantes et empêche la création de nouvelles entrées. Le curseur de lecture les acquitte. La suppression du message ou le retrait du participant supprime les références correspondantes. Aucun push externe.
+
 ## Réactions et temps réel
 
 Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}` :

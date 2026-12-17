@@ -120,6 +120,20 @@ impl<'a> Workspace<'a> {
         Ok(rows)
     }
 
+    pub async fn inbox(&self, before: Option<Uuid>) -> Result<Vec<Value>> {
+        let mut tx = self.transaction().await?;
+        let items=sqlx::query_scalar("SELECT jsonb_build_object('channel_id',i.conversation_id,'message_id',i.message_id,
+            'thread_id',m.thread_id,'reason',i.reason,'seq',m.seq,'created_at',m.created_at)
+            FROM slook.inbox i JOIN slook.conversation c ON (c.org_id,c.id)=(i.org_id,i.conversation_id)
+            JOIN slook.message m ON (m.org_id,m.conversation_id,m.id)=(i.org_id,i.conversation_id,i.message_id)
+            JOIN slook.principal u ON (u.org_id,u.id)=(i.org_id,i.principal_id)
+            WHERE i.org_id=$1 AND c.workspace_id=$2 AND u.account_id=$3 AND ($4::uuid IS NULL OR i.message_id<$4)
+            ORDER BY i.message_id DESC LIMIT 50")
+            .bind(self.org()).bind(self.id()).bind(Uuid::from(self.account)).bind(before).fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(items)
+    }
+
     pub async fn channels(&self) -> Result<Vec<Value>> {
         let mut tx = self.transaction().await?;
         let visible = sqlx::query_scalar::<_, bool>(
