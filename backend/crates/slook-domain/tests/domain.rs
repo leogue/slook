@@ -165,6 +165,21 @@ fn inactive_and_machine_profiles_cannot_use_the_human_path() {
 }
 
 #[test]
+fn guests_need_explicit_channel_participation_and_never_receive_directs() {
+    let (mut access, mut channel) = fixture(ConversationKind::PublicChannel);
+    access.principal.state = PrincipalState::Human {
+        account: access.account,
+        role: OrganizationRole::Guest,
+    };
+    assert!(post(&access, &channel).is_ok());
+    channel.kind = ConversationKind::Direct;
+    denied(&access, &channel);
+    channel.kind = ConversationKind::PublicChannel;
+    access.conversation = None;
+    denied(&access, &channel);
+}
+
+#[test]
 fn announcements_require_management_of_this_channel_and_current_participation() {
     let (mut access, mut channel) = fixture(ConversationKind::PublicChannel);
     channel.posting = slook_domain::channel::Posting::Managers;

@@ -263,7 +263,7 @@ impl<'a> Workspace<'a> {
         // Each joined relation is also independently restricted by RLS.
         let (kind, archived, actor, role, joined, posting, manager) =
             sqlx::query_as::<_, (String, bool, Uuid, String, bool, String, bool)>(
-                "SELECT c.kind,c.archived,p.id,p.org_role,x.principal_id IS NOT NULL,c.posting,
+                "SELECT c.kind,c.archived,p.id,CASE WHEN p.guest THEN 'guest' ELSE p.org_role END,x.principal_id IS NOT NULL,c.posting,
                 coalesce(x.manager OR c.creator_id=x.principal_id,false)
              FROM slook.conversation c JOIN slook.principal p ON p.org_id=c.org_id
              LEFT JOIN slook.participant x ON (x.org_id,x.conversation_id,x.principal_id)=(c.org_id,c.id,p.id)
@@ -286,6 +286,7 @@ impl<'a> Workspace<'a> {
         };
         let role = match role.as_str() {
             "member" => OrganizationRole::Member,
+            "guest" => OrganizationRole::Guest,
             "admin" => OrganizationRole::Admin,
             "owner" => OrganizationRole::Owner,
             _ => return Err(Error::Invisible),
