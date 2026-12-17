@@ -508,7 +508,7 @@ impl<'a> Workspace<'a> {
         thread: Option<Uuid>,
         query: Option<&str>,
     ) -> Result<Vec<Value>> {
-        self.history(channel, Position::After(after), thread, query)
+        self.history(channel, Position::After(after), thread, false, query)
             .await
     }
 
@@ -517,17 +517,21 @@ impl<'a> Workspace<'a> {
         channel: Uuid,
         position: Position,
         thread: Option<Uuid>,
+        roots: bool,
         query: Option<&str>,
     ) -> Result<Vec<Value>> {
         // Two static statements: each direction keeps its index order.
         macro_rules! select {
             ($order:literal) => {
-                concat!("SELECT jsonb_build_object('id',id,'thread_id',thread_id,'author_id',author_id,
-            'text',body,'version',version,'seq',seq,'created_at',created_at,'reactions',slook.reactions(org_id,conversation_id,id),
-            'attachment',slook.document(org_id,conversation_id,id),'file',slook.file_info(org_id,conversation_id,id)) || slook.message_tools(org_id,conversation_id,id)
+                concat!("WITH page AS MATERIALIZED (SELECT id,thread_id,author_id,body,version,seq,created_at
             FROM slook.message WHERE org_id=$1 AND conversation_id=$2
             AND ($4::uuid IS NULL OR thread_id=$4)
-            AND ($5::text IS NULL OR search_vector @@ plainto_tsquery('simple',$5)) AND ", $order, " LIMIT 100")
+            AND (NOT $6 OR NOT EXISTS(SELECT FROM slook.message first WHERE (first.org_id,first.conversation_id,first.thread_id)=
+                (message.org_id,message.conversation_id,message.thread_id) AND first.seq<message.seq))
+            AND ($5::text IS NULL OR search_vector @@ plainto_tsquery('simple',$5)) AND ", $order, " LIMIT 100)
+            SELECT jsonb_build_object('id',id,'thread_id',thread_id,'author_id',author_id,
+            'text',body,'version',version,'seq',seq,'created_at',created_at) || v.view
+            FROM page JOIN slook.message_views($1,$2,ARRAY(SELECT id FROM page)) v USING(id) WHERE ", $order)
             };
         }
         let (seq, statement) = match position {
@@ -547,6 +551,7 @@ impl<'a> Workspace<'a> {
             .bind(seq)
             .bind(thread)
             .bind(query)
+            .bind(roots)
             .fetch_all(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -559,11 +564,12 @@ impl<'a> Workspace<'a> {
         }
         let mut tx = self.transaction().await?;
         self.conversation(&mut tx, channel).await?;
-        let rows=sqlx::query_scalar("SELECT jsonb_build_object('seq',h.seq,'kind',h.kind,'message_id',h.message_id,
-            'version',h.version,'current_version',m.version,'text',m.body,'thread_id',m.thread_id,'author_id',m.author_id,
-            'reactions',slook.reactions(m.org_id,m.conversation_id,m.id),'attachment',slook.document(m.org_id,m.conversation_id,m.id),'file',slook.file_info(m.org_id,m.conversation_id,m.id)) || slook.message_tools(m.org_id,m.conversation_id,m.id)
-            FROM slook.change_log h JOIN slook.message m ON (m.org_id,m.conversation_id,m.id)=(h.org_id,h.conversation_id,h.message_id)
-            WHERE h.org_id=$1 AND h.conversation_id=$2 AND h.seq>$3 ORDER BY h.seq LIMIT 100")
+        let rows=sqlx::query_scalar("WITH page AS MATERIALIZED (SELECT seq,kind,message_id,version FROM slook.change_log
+                WHERE org_id=$1 AND conversation_id=$2 AND seq>$3 ORDER BY seq LIMIT 100)
+            SELECT jsonb_build_object('seq',h.seq,'kind',h.kind,'message_id',h.message_id,
+            'version',h.version,'current_version',m.version,'created_at',m.created_at,'text',m.body,'thread_id',m.thread_id,'author_id',m.author_id) || v.view
+            FROM page h JOIN slook.message m ON m.org_id=$1 AND m.conversation_id=$2 AND m.id=h.message_id
+            JOIN slook.message_views($1,$2,ARRAY(SELECT message_id FROM page)) v ON v.id=h.message_id ORDER BY h.seq")
             .bind(self.org()).bind(channel).bind(after).fetch_all(&mut *tx).await?;
         tx.commit().await?;
         Ok(rows)

@@ -347,6 +347,8 @@ struct Filter {
     before: Option<i64>,
     thread_id: Option<Uuid>,
     q: Option<String>,
+    #[serde(default)]
+    roots: bool,
 }
 async fn history(
     State(app): State<App>,
@@ -361,7 +363,7 @@ async fn history(
     };
     let items = scope(&app, &headers, t.org, t.workspace)
         .await?
-        .history(t.channel, position, f.thread_id, f.q.as_deref())
+        .history(t.channel, position, f.thread_id, f.roots, f.q.as_deref())
         .await
         .map_err(status)?;
     Ok(page(items, 100, "seq"))

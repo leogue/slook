@@ -1,3 +1,74 @@
 # Frontend
 
-Emplacement réservé au futur client de Slook. Aucune stack choisie, aucune dépendance à installer. Le développement se concentre sur le [backend](../backend/README.md).
+Client web de Slook : application monopage React avec [TanStack Router](https://tanstack.com/router) (routes par fichiers) et [TanStack Query](https://tanstack.com/query), construite par Vite et stylée avec Tailwind CSS v4. Le choix est une proposition : voir [ADR-015](../docs/decisions.md#adr-015--client-web-monopage-tanstack-proposé).
+
+**État : développement.** Connexion par passkey, conversations en direct, équipe et réglages reposent sur l’[API](../docs/api.md). Utiliser des données fictives uniquement.
+
+## Démarrer
+
+Prérequis : Node.js 24 ou ultérieur et pnpm (version fixée par `packageManager` dans `package.json`). Le [client TypeScript](../clients/typescript/README.md) est lié depuis ses sources : installer aussi ses dépendances.
+
+```sh
+(cd clients/typescript && pnpm install)
+cd frontend
+pnpm install
+pnpm dev        # catalogue sur http://localhost:5173/design
+```
+
+### Lancer avec le serveur
+
+Les passkeys et les cookies exigent la même origine que l’API : ouvrir `https://localhost:8443`, pas le port de Vite. Depuis la racine, avec Docker :
+
+```sh
+(cd frontend && pnpm build)
+docker compose -f compose.dev.yaml -f compose.web.yaml up -d --build gateway
+docker compose -f compose.dev.yaml run --rm --no-deps migrate cargo run --locked -p slook-server -- init
+```
+
+La dernière commande ne sert qu’une fois : elle affiche le code d’enrôlement à saisir dans « J’ai un code d’invitation ». Voir [l’API locale](../docs/api.md) pour ses limites et le certificat.
+
+Pour travailler avec le rechargement à chaud, lancer `pnpm dev`, puis la passerelle avec `SLOOK_WEB=web-dev` devant la même commande `docker compose … up`. Sous Linux, ajouter `--host` à `pnpm dev`.
+
+| Commande | Rôle |
+|---|---|
+| `pnpm check` | Lint et formatage (Biome) puis types (`tsc --noEmit`) |
+| `pnpm test` | Tests de composants (Vitest, Testing Library, jsdom) |
+| `pnpm build` | Construction dans `dist/` puis vérification des types |
+| `pnpm format` | Applique le formatage et le tri des imports |
+
+La CI exécute `pnpm check`, `pnpm test` et `pnpm build` (job `frontend`).
+
+## Organisation
+
+```text
+src/
+  main.tsx            point d’entrée : QueryClient, routeur
+  routes/             une route par fichier (TanStack Router)
+  routeTree.gen.ts    généré par le plugin Vite, versionné, ne pas modifier
+  app/                sans affichage : API, session en direct, passkeys, conversions, thème
+  features/           écrans : conversation, barre latérale, listes, messages, réglages
+  ui/                 design system : jetons (theme.css) et composants
+    index.ts          importé via l’alias "#ui"
+  test/setup.ts       configuration de Vitest
+```
+
+Les composants s’importent depuis `#ui` (champ `imports` de `package.json`). Les règles visuelles et l’usage de chaque composant sont décrits dans [le design system](../docs/design-system.md).
+
+## Fonctionnement
+
+- `app/session.ts` ouvre une connexion par espace. Un événement n’apporte jamais de contenu : il indique quoi relire. Les conversations déjà ouvertes rejouent le journal `/changes` ; le reste invalide une requête TanStack Query.
+- Un message en cours d’envoi garde la même clé d’idempotence après un échec : « Réessayer » ne publie pas deux fois.
+- `app/auth.ts` : `recent(action)` ouvre la confirmation par passkey seulement si le serveur la demande, puis relance l’action.
+- Le serveur décide des droits ; l’interface masque seulement ce qu’il refuserait.
+- Le brouillon suit la personne d’un appareil à l’autre. Si un autre appareil a écrit entre-temps, le texte affiché reste et ne remplace l’autre qu’à la frappe suivante.
+- Dans le navigateur : thème, largeur du panneau, sections repliées, dernier espace et dernier canal ouverts (identifiants), emoji fréquents. Aucun message.
+
+### Pas encore dans l’interface
+
+Groupes et mentions de groupe ou de canal, import Slack, missions d’agents, création et partage d’espaces, suppression et transfert de canal, rôles dans un canal, historique des modifications, export, recherche par image. L’API les propose déjà.
+
+## Règles
+
+- Données d’exemple fictives uniquement : jamais de contenu, adresse ou jeton issu d’un export réel.
+- Contenu importé ou produit par un agent : du texte à afficher, jamais du HTML injecté.
+- Polices et icônes servies par le build : aucune ressource tierce chargée à l’exécution.

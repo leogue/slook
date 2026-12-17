@@ -142,6 +142,29 @@ pub(super) async fn exercise(alice: &Workspace<'_>, bob: &Workspace<'_>, other: 
     assert_eq!(summary["reply_count"], 1);
     assert_eq!(summary["unread_replies"], 1);
     assert_eq!(summary["following"], false);
+    // Timeline view: summaries sit on roots only, reactions name the reader's own.
+    let newest = slook_storage::messaging::Position::Before(i64::MAX);
+    let roots = alice
+        .history(private, newest, None, true, None)
+        .await
+        .unwrap();
+    assert!(roots.iter().all(|m| m["thread"].is_object()));
+    assert!(roots.iter().all(|m| m["id"] != reply.to_string()));
+    let root = roots
+        .iter()
+        .find(|m| m["id"] == source.to_string())
+        .unwrap();
+    assert_eq!(root["thread"]["reply_count"], 1);
+    assert_eq!(root["thread"]["author_ids"].as_array().unwrap().len(), 1);
+    assert!(bob.message(private, reply).await.unwrap()["thread"].is_null());
+    bob.react(private, reply, "👀", true).await.unwrap();
+    assert_eq!(
+        bob.message(private, reply).await.unwrap()["reacted"],
+        serde_json::json!(["👀"])
+    );
+    let seen = alice.message(private, reply).await.unwrap();
+    assert_eq!(seen["reacted"], serde_json::json!([]));
+    assert_eq!(seen["reactions"]["👀"], 1);
     let silent = alice
         .post(private, key(205), Some(thread), "silent".into())
         .await

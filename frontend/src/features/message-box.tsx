@@ -1,0 +1,248 @@
+import { useQuery } from '@tanstack/react-query';
+import { Attachment, Xmark } from 'iconoir-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ChatAuthor, Composer, formatBytes, IconButton } from '#ui';
+import type { Channel } from '../app/api';
+import { mentionedIn } from '../app/convert';
+import { isCode } from '../app/errors';
+import { place, type SpaceSession } from '../app/session';
+import { useSpace } from '../app/space';
+import { toast, toastError } from '../app/toast';
+
+const MAX_FILE = 8 * 1024 * 1024;
+const MAX_TEXT = 16 * 1024;
+const SAVE_AFTER_MS = 800;
+
+/**
+ * The private draft follows the person from one device to another. What is being typed here
+ * always wins over a draft arriving from elsewhere.
+ */
+function useDraft(session: SpaceSession, channel: string, thread?: string) {
+  const [text, setText] = useState('');
+  const revision = useRef<string | undefined>(undefined);
+  const touched = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const { data } = useQuery({
+    queryKey: session.key('draft', channel, thread ?? 'channel'),
+    queryFn: async () => {
+      try {
+        return await session.api.draft(channel, thread);
+      } catch (error) {
+        if (isCode(error, 'not_found')) return null;
+        throw error;
+      }
+    },
+    // Another device may have written since.
+    staleTime: 0,
+  });
+  useEffect(() => {
+    if (data === undefined || touched.current) return;
+    revision.current = data?.revision;
+    setText(data?.text ?? '');
+  }, [data]);
+
+  const store = useMemo(() => {
+    const write = async (value: string) => {
+      try {
+        if (value.trim()) {
+          const saved = await session.api.saveDraft(channel, thread, value, revision.current);
+          revision.current = saved.revision;
+        } else if (revision.current) {
+          await session.api.deleteDraft(channel, thread, revision.current);
+          revision.current = undefined;
+        }
+      } catch (error) {
+        if (!isCode(error, 'version_mismatch') && !isCode(error, 'not_found')) return;
+        // Another device wrote first. Keep this text on screen; adopt the new revision so
+        // that only a further keystroke here replaces the other draft.
+        const current = await session.api.draft(channel, thread).catch(() => null);
+        revision.current = current?.revision;
+      }
+    };
+    // One request at a time: each one needs the revision of the previous one.
+    return (value: string, delay: number) => {
+      clearTimeout(timer.current);
+      const run = () => {
+        timer.current = undefined;
+        queue.current = queue.current.then(() => write(value));
+      };
+      if (delay) timer.current = setTimeout(run, delay);
+      else run();
+    };
+  }, [session, channel, thread]);
+
+  const latest = useRef(text);
+  latest.current = text;
+  // Leaving the conversation saves at once what was waiting.
+  useEffect(
+    () => () => {
+      if (timer.current !== undefined) store(latest.current, 0);
+    },
+    [store],
+  );
+
+  return {
+    text,
+    change(value: string) {
+      touched.current = true;
+      setText(value);
+      store(value, SAVE_AFTER_MS);
+    },
+    clear() {
+      setText('');
+      store('', 0);
+      touched.current = false;
+    },
+  };
+}
+
+export function MessageBox({
+  channel,
+  thread,
+  label,
+  placeholder,
+}: {
+  channel: Channel;
+  thread?: string;
+  label: string;
+  placeholder: string;
+}) {
+  const { session, people, me } = useSpace();
+  const draft = useDraft(session, channel.id, thread);
+  const [file, setFile] = useState<File | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const participants = useQuery({
+    queryKey: session.key('participants', channel.id),
+    queryFn: () => session.api.participants(channel.id),
+  });
+  const mentionable = useMemo(() => {
+    const ids = new Set(
+      participants.data?.filter((p) => p.kind === 'human' && !p.self).map((p) => p.id),
+    );
+    return people.filter((person) => ids.has(person.id));
+  }, [participants.data, people]);
+
+  function send(written: string) {
+    // The server requires a text: a file sent alone is announced by its name.
+    const text = written || file?.name.slice(0, 200) || '';
+    if (!text) return;
+    if (new TextEncoder().encode(text).length > MAX_TEXT) {
+      toast('Ce message est trop long. Raccourcissez-le ou joignez un fichier.');
+      // The field empties itself after sending: put the text back.
+      setTimeout(() => draft.change(written));
+      return;
+    }
+    session.send({
+      channel: channel.id,
+      thread,
+      text,
+      mentions: mentionedIn(text, mentionable),
+      file: file ?? undefined,
+    });
+    setFile(null);
+    draft.clear();
+  }
+
+  return (
+    <div className="shrink-0 px-3 pb-2 sm:px-6">
+      {file && (
+        <div className="mb-2 flex w-fit max-w-full items-center gap-2 rounded-md bg-surface-container py-1 pr-1 pl-4">
+          <span className="truncate text-label text-ink">{file.name}</span>
+          <span className="shrink-0 text-label-sm text-ink-muted">{formatBytes(file.size)}</span>
+          <IconButton size="sm" label="Retirer le fichier" onClick={() => setFile(null)}>
+            <Xmark className="icon" aria-hidden="true" />
+          </IconButton>
+        </div>
+      )}
+      <Composer
+        value={draft.text}
+        onValueChange={(value) => {
+          if (value) draft.change(value);
+          else if (draft.text) draft.clear();
+          session.announceTyping(channel.id, thread, value.trim() !== '');
+        }}
+        label={label}
+        placeholder={placeholder}
+        mentionable={mentionable}
+        allowEmpty={file !== null}
+        onSend={send}
+        actions={
+          <>
+            <input
+              ref={picker}
+              type="file"
+              hidden
+              aria-label="Fichier à joindre"
+              onChange={(event) => {
+                const chosen = event.target.files?.[0];
+                event.target.value = '';
+                if (!chosen) return;
+                if (chosen.size === 0 || chosen.size > MAX_FILE) {
+                  toast('Choisissez un fichier non vide de 8 Mo au maximum.');
+                } else setFile(chosen);
+              }}
+            />
+            <IconButton label="Joindre un fichier" onClick={() => picker.current?.click()}>
+              <Attachment className="icon" aria-hidden="true" />
+            </IconButton>
+          </>
+        }
+      />
+      <Typing where={place(channel.id, thread)} self={me?.id} />
+    </div>
+  );
+}
+
+function Typing({ where, self }: { where: string; self?: string }) {
+  const { session, authorOf } = useSpace();
+  const writing = Object.keys(session.typing.use()[where] ?? {})
+    .filter((id) => id !== self)
+    .map((id): ChatAuthor => authorOf(id));
+  const names = writing.map((person) => person.name);
+  return (
+    <p aria-live="polite" className="h-5 truncate px-3 pt-0.5 text-label-sm text-ink-muted">
+      {names.length === 1 && `${names[0]} écrit…`}
+      {names.length === 2 && `${names[0]} et ${names[1]} écrivent…`}
+      {names.length > 2 && 'Plusieurs personnes écrivent…'}
+    </p>
+  );
+}
+
+/** Instead of the field, when the reader may not write. */
+export function ReadOnlyNotice({ channel }: { channel: Channel }) {
+  const { session } = useSpace();
+  const [busy, setBusy] = useState(false);
+  const canJoin = !channel.joined && !channel.archived && channel.kind === 'public_channel';
+  return (
+    <div className="mx-3 mb-6 flex items-center justify-between gap-4 rounded-xl bg-surface-container px-5 py-3 sm:mx-6">
+      <p className="text-ink-muted">
+        {channel.archived
+          ? 'Ce canal est archivé : il se lit sans se modifier.'
+          : canJoin
+            ? 'Vous lisez ce canal sans y participer.'
+            : 'Seuls les gestionnaires publient dans ce canal.'}
+      </p>
+      {canJoin && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await session.api.join(channel.id);
+              await session.cache.invalidateQueries({ queryKey: session.key('channels') });
+            } catch (error) {
+              toastError(error);
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className="state-layer focus-ring shrink-0 rounded-pill bg-primary px-5 py-2 text-label text-on-primary"
+        >
+          Rejoindre
+        </button>
+      )}
+    </div>
+  );
+}

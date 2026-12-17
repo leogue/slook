@@ -241,6 +241,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Espaces du compte, toutes organisations confondues */
+        get: operations["listMyWorkspaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{org}/workspaces": {
         parameters: {
             query?: never;
@@ -1311,6 +1328,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccountWorkspace: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: uuid */
+            org_id: string;
+        };
         /** @description À convertir avec `PublicKeyCredential.parse…OptionsFromJSON()`. */
         CeremonyOptions: {
             publicKey: {
@@ -1323,6 +1347,8 @@ export interface components {
             attachment: components["schemas"]["StoredFile"] | null;
             /** Format: uuid */
             author_id: string;
+            /** Format: date-time */
+            created_at: string;
             /** Format: int64 */
             current_version: number;
             file: components["schemas"]["StoredFile"] | null;
@@ -1333,6 +1359,8 @@ export interface components {
             /** Format: uuid */
             message_id: string;
             pinned: boolean;
+            /** @description Réactions de la personne connectée. */
+            reacted: string[];
             /** @description Nombre de personnes par symbole. */
             reactions: {
                 [key: string]: number;
@@ -1342,6 +1370,7 @@ export interface components {
             /** Format: int64 */
             seq: number;
             text: string | null;
+            thread: components["schemas"]["ThreadSummary"] | null;
             /** Format: uuid */
             thread_id: string;
             /** Format: int64 */
@@ -1578,6 +1607,8 @@ export interface components {
             mention_channel: boolean;
             mentions: string[];
             pinned: boolean;
+            /** @description Réactions de la personne connectée. */
+            reacted: string[];
             /** @description Nombre de personnes par symbole. */
             reactions: {
                 [key: string]: number;
@@ -1588,6 +1619,7 @@ export interface components {
             seq: number;
             /** @description `null` après suppression. */
             text: string | null;
+            thread: components["schemas"]["ThreadSummary"] | null;
             /** Format: uuid */
             thread_id: string;
             /** Format: int64 */
@@ -1607,6 +1639,8 @@ export interface components {
             mention_channel: boolean;
             mentions: string[];
             pinned: boolean;
+            /** @description Réactions de la personne connectée. */
+            reacted: string[];
             /** @description Nombre de personnes par symbole. */
             reactions: {
                 [key: string]: number;
@@ -1616,6 +1650,7 @@ export interface components {
             /** Format: int64 */
             seq: number;
             text: string;
+            thread: components["schemas"]["ThreadSummary"] | null;
             /** Format: uuid */
             thread_id: string;
             /** Format: int64 */
@@ -1850,6 +1885,15 @@ export interface components {
             thread_id: string;
             /** Format: int64 */
             unread_replies: number;
+        };
+        /** @description Présent sur le premier message d’un fil, réponses ou non. `null` sur une réponse. */
+        ThreadSummary: {
+            /** @description Trois derniers auteurs distincts au maximum. */
+            author_ids: string[];
+            /** Format: date-time */
+            last_reply_at: string | null;
+            /** Format: int64 */
+            reply_count: number;
         };
         Version: {
             /** Format: int64 */
@@ -2378,6 +2422,32 @@ export interface operations {
             400: components["responses"]["E400"];
             401: components["responses"]["E401"];
             403: components["responses"]["E403"];
+            503: components["responses"]["E503"];
+        };
+    };
+    listMyWorkspaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Succès. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AccountWorkspace"][];
+                        next: null;
+                    };
+                };
+            };
+            400: components["responses"]["E400"];
+            401: components["responses"]["E401"];
             503: components["responses"]["E503"];
         };
     };
@@ -3151,6 +3221,8 @@ export interface operations {
                 before?: number;
                 /** @description Recherche lexicale. */
                 q?: string;
+                /** @description `true` : seulement les premiers messages des fils, sans les réponses. */
+                roots?: boolean;
                 /** @description Un seul fil. */
                 thread_id?: string;
             };

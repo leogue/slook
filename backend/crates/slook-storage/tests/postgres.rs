@@ -259,6 +259,18 @@ async fn fresh_install_and_human_access() {
     tx.commit().await.unwrap();
     check_read(&app, HUMAN, A, WORKSPACE, None).await;
     check_read(&app, HUMAN, B, WORKSPACE, Some("Two")).await;
+    // Revoked in A: the remaining link reveals nothing about A.
+    let mine = slook_storage::account_workspaces(&app, HUMAN.try_into().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0]["org_id"], B.to_string());
+    // Without a context, the routing table is empty for the application role.
+    let links: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.account_organization")
+        .fetch_one(&app)
+        .await
+        .unwrap();
+    assert_eq!(links, 0);
     sqlx::query("UPDATE identity.account SET state='disabled' WHERE id=$1")
         .bind(HUMAN)
         .execute(&owner)
@@ -272,13 +284,40 @@ async fn fresh_install_and_human_access() {
 async fn upgrade_preserves_accounts_and_restrictive_policies_survive_extra_grants() {
     let owner = pool("slook_upgrade", true).await;
     let migrator = migrations().await;
-    migrator.run_to(24, &owner).await.unwrap();
+    migrator.run_to(25, &owner).await.unwrap();
     sqlx::query("INSERT INTO identity.account(id,state) VALUES ($1,'active')")
         .bind(key(9))
         .execute(&owner)
         .await
         .unwrap();
+    // A member from before the upgrade: their organizations must be found again.
+    let mut tx = scope(&owner, key(90), key(9)).await;
+    sqlx::query("INSERT INTO slook.organization(org_id,name,state,default_workspace_id) VALUES($1,'Before','active',$2)")
+        .bind(key(90)).bind(key(91)).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO slook.workspace(org_id,id,name) VALUES($1,$2,'Before')")
+        .bind(key(90))
+        .bind(key(91))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO slook.principal(org_id,id,kind,state,account_id,org_role) VALUES($1,$2,'human','active',$3,'owner')")
+        .bind(key(90)).bind(key(92)).bind(key(9)).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO slook.workspace_membership VALUES($1,$2,$3,'active')")
+        .bind(key(90))
+        .bind(key(91))
+        .bind(key(92))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
     migrator.run(&owner).await.unwrap();
+    let reader = pool("slook_upgrade", false).await;
+    let mine =
+        |account: Uuid| slook_storage::account_workspaces(&reader, account.try_into().unwrap());
+    let found = mine(key(9)).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["org_id"], key(90).to_string());
+    assert!(mine(HUMAN).await.unwrap().is_empty());
     let retained: Uuid = sqlx::query_scalar("SELECT id FROM identity.account")
         .fetch_one(&owner)
         .await

@@ -1,0 +1,13 @@
+# Pages from `pnpm dev` on the host, with hot reload; API from the stack.
+{
+    admin off
+    auto_https disable_redirects
+}
+https://localhost:8443 {
+    tls internal
+    @api path /v1/* /healthz
+    reverse_proxy @api api:8080
+    reverse_proxy host.docker.internal:5173 {
+        header_up Host localhost:5173
+    }
+}

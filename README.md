@@ -2,7 +2,7 @@
 
 Plateforme de collaboration pour les équipes qui souhaitent quitter Slack sans perdre l’historique, les droits d’accès ni le contexte de leurs décisions.
 
-**État : initialisation du backend.** Le monorepo contient un [workspace Rust](backend/README.md), un [client TypeScript généré](clients/typescript/README.md), un [emplacement pour le futur frontend](frontend/README.md), l’infrastructure de développement et les spécifications.
+**État : développement, sans déploiement de production.** Le monorepo contient un [workspace Rust](backend/README.md), un [client web](frontend/README.md), un [client TypeScript généré](clients/typescript/README.md), l’infrastructure de développement et les spécifications.
 
 - `slook-import inspect` analyse un export Slack public (ZIP ou dossier) en lecture seule et produit un rapport JSON agrégé.
 - `slook-domain` définit les règles d’accès des utilisateurs et de préparation des messages.
@@ -20,6 +20,8 @@ docker compose run --build --rm backend
 ```
 
 Cette commande exécute les contrôles Rust puis quitte. Pour tester les migrations et l’isolation sur PostgreSQL jetable, lancer séparément `sh backend/test-postgres.sh`. Voir le [guide backend](backend/README.md) et le [modèle de sécurité SQL](docs/postgres.md).
+
+Pour essayer le client web avec l’API locale, suivre le [guide du client](frontend/README.md#lancer-avec-le-serveur).
 
 ## Premier parcours visé
 

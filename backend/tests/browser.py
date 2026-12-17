@@ -12,6 +12,7 @@ from playwright.sync_api import sync_playwright
 
 import contract
 import multiuser
+import webapp
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -60,22 +61,27 @@ def synthetic_pdf():
     return base64.b64encode(pdf).decode('ascii')
 
 
+def ready(page):
+    for _ in range(30):
+        try:
+            if page.goto(ORIGIN, timeout=3000).ok:
+                return
+        except Exception:
+            # The reverse proxy can start before the TLS certificate is ready.
+            pass
+        time.sleep(1)
+    raise RuntimeError('Local gateway unavailable')
+
+
 def run():
+    if not (ROOT / 'frontend/dist/index.html').is_file():
+        raise RuntimeError('Build the web client first: pnpm build in frontend/')
     compose('up', '-d', '--build', 'gateway')
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel='chrome', headless=True)
         context = browser.new_context(ignore_https_errors=True)
         page = context.new_page()
-        for _ in range(30):
-            try:
-                if page.goto(ORIGIN, timeout=3000).ok:
-                    break
-            except Exception:
-                # The reverse proxy can start before the TLS certificate is ready.
-                pass
-            time.sleep(1)
-        else:
-            raise RuntimeError('Local API unavailable')
+        ready(page)
         multiuser.authenticator(context, page)
         # Never pass the one-time authorization through argv or print its value.
         result = compose('run', '--rm', '--no-deps', '-T', 'migrate', 'cargo',
@@ -107,6 +113,10 @@ def run():
         page.evaluate(pathlib.Path(__file__).with_name('browser.js').read_text(), args)
         seen = contract.verify(page)
         seen |= multiuser.run(browser, ORIGIN, page, *args[:2])
+        # Same stack and data, now with the pages in front of the API.
+        compose('-f', 'compose.web.yaml', 'up', '-d', '--no-deps', 'gateway')
+        ready(page)
+        webapp.run(browser, ORIGIN, page)
         browser.close()
         names = {op['operationId'] for ops in contract.SPEC['paths'].values() for op in ops.values()}
         print(f'Contract: {len(seen)} of {len(names)} operations exercised. Not covered: {sorted(names - seen)}')
