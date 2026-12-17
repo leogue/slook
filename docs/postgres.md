@@ -1,6 +1,6 @@
 # Persistance PostgreSQL — pilote local
 
-**Migrations 1 à 16** : identité, cloisonnement, passkeys, messagerie, membres, réactions, curseurs privés, recherche, missions, import Slack, notifications internes, documents texte et gestion des sessions et des participants. Voir [API](api.md). La migration 8 exige l’extension `vector` dans `public`, à installer avant migration avec les droits d’administration PostgreSQL. Les scénarios de test utilisent uniquement des identités synthétiques.
+**Migrations 1 à 19** : identité, cloisonnement, passkeys, messagerie, membres, réactions, curseurs privés, recherche, missions, import Slack, notifications internes, documents texte et gestion des sessions et des participants, réservations S3 avec reprise après échec et index multimodal. Voir [API](api.md). La migration 8 exige l’extension `vector` dans `public`, à installer avant migration avec les droits d’administration PostgreSQL. Les scénarios de test utilisent uniquement des identités synthétiques.
 
 ## Vérification reproductible
 

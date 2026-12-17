@@ -117,6 +117,29 @@ async fn posts_replies_revisions_and_revocation() {
             .await
             .is_err()
     );
+    let Reservation::Pending(failed) = alice
+        .reserve_file(private, private_post, 3, &[1; 32])
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert!(
+        other
+            .abandon_file(private, private_post, failed)
+            .await
+            .is_err()
+    );
+    assert!(
+        bob.abandon_file(private, private_post, failed)
+            .await
+            .is_err()
+    );
+    alice
+        .abandon_file(private, private_post, failed)
+        .await
+        .unwrap();
+    assert!(alice.collect_files(None).await.unwrap().is_empty());
     let Reservation::Pending(blob) = alice
         .reserve_file(private, private_post, 3, &[1; 32])
         .await
@@ -141,10 +164,32 @@ async fn posts_replies_revisions_and_revocation() {
             .await
             .is_err()
     );
+    assert_ne!(failed, blob);
+    assert!(
+        alice
+            .finish_file(private, private_post, failed, false)
+            .await
+            .is_err()
+    );
     alice
         .finish_file(private, private_post, blob, false)
         .await
         .unwrap();
+    assert!(
+        alice
+            .abandon_file(private, private_post, blob)
+            .await
+            .is_err()
+    );
+    let mut tx = scope(&owner, A, HUMAN).await;
+    sqlx::query("UPDATE slook.file_object SET expires_at=now()-interval '1 minute' WHERE id=$1")
+        .bind(failed)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(alice.collect_files(None).await.unwrap(), vec![failed]);
+    alice.collect_files(Some(failed)).await.unwrap();
     assert!(
         matches!(alice.reserve_file(private,private_post,3,&[1;32]).await.unwrap(),Reservation::Existing(id) if id==blob)
     );

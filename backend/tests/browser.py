@@ -63,9 +63,31 @@ def run():
                          '--allow-secret-stdout', capture=True)
         args = [line.split(': ')[-1] for line in result.stdout.strip().splitlines()[-3:]]
         args.append(synthetic_archive())
+
+        # Interrupt only this disposable project's object service. The first
+        # real PUT must fail; retry the identical request after recovery.
+        outage_observed = False
+
+        def interrupt_upload(route):
+            nonlocal outage_observed
+            if route.request.method != 'PUT':
+                raise RuntimeError('Expected binary upload')
+            compose('stop', 'rustfs')
+            try:
+                failed = route.fetch(timeout=30000)
+                if failed.status != 503:
+                    raise RuntimeError('S3 outage did not return 503')
+                outage_observed = True
+            finally:
+                compose('up', '-d', '--wait', 'rustfs')
+            route.continue_()
+
+        page.route('**/messages/*/file', interrupt_upload, times=1)
         page.evaluate(pathlib.Path(__file__).with_name('browser.js').read_text(), args)
         browser.close()
-        print('PASS: Chrome WebAuthn, messaging, RustFS, synthetic embeddings, WebSocket and logout')
+        if not outage_observed:
+            raise RuntimeError('Missing S3 interruption test')
+        print('PASS: Chrome WebAuthn, messaging, RustFS outage/recovery, synthetic embeddings, WebSocket and logout')
 
 
 if __name__ == '__main__':

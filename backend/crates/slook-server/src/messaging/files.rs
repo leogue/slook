@@ -100,7 +100,15 @@ async fn upload(
     {
         Reservation::Existing(id) => id,
         Reservation::Pending(id) => {
-            store.put(t.org, id, bytes).await.ok_or(UNAVAILABLE)?;
+            // Do not publish a file until S3 can return its exact, verified contents.
+            let size = bytes.len() as i32;
+            if store.put(t.org, id, bytes).await.is_none()
+                || store.get(t.org, id, size, &digest).await.is_none()
+            {
+                // A late PUT may still land. Release the slot, not the cleanup marker.
+                let _ = ws.abandon_file(t.channel, t.message, id).await;
+                return Err(UNAVAILABLE);
+            }
             scope(&app, &headers, t.org, t.workspace)
                 .await?
                 .finish_file(t.channel, t.message, id, false)

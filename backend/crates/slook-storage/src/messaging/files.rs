@@ -33,6 +33,19 @@ impl Workspace<'_> {
             Reservation::Existing(id)
         })
     }
+    pub async fn abandon_file(&self, c: Uuid, m: Uuid, id: Uuid) -> Result<()> {
+        let mut tx = self.transaction().await?;
+        sqlx::query("SELECT slook.abandon_file($1,$2,$3,$4,$5)")
+            .bind(self.org())
+            .bind(self.id())
+            .bind(c)
+            .bind(m)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
     pub async fn finish_file(&self, c: Uuid, m: Uuid, id: Uuid, remove: bool) -> Result<()> {
         let mut tx = self.transaction().await?;
         sqlx::query("SELECT slook.change_file($1,$2,$3,$4,$5,$6,NULL,NULL)")
