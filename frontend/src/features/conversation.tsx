@@ -22,6 +22,7 @@ import {
   ofName,
   PinnedPanel,
   ProfileCard,
+  Tooltip,
 } from '#ui';
 import type { ApiMessage, Channel } from '../app/api';
 import { recent } from '../app/auth';
@@ -487,24 +488,34 @@ function ThreadPanel({
     >
       {channel.joined && state.isSuccess && (
         <div className="flex justify-end px-3 pt-2">
-          <Button
-            size="sm"
-            variant="text"
-            aria-pressed={following}
-            onClick={() =>
-              void session.api
-                .follow(channel.id, thread, !following)
-                .then(() => session.refresh('following'))
-                .catch(toastError)
+          <Tooltip
+            side="bottom"
+            align="end"
+            content={
+              following
+                ? 'Vous êtes notifié de chaque nouvelle réponse. Ce fil figure dans « Fils suivis », en haut de la barre latérale.'
+                : 'Être notifié de chaque nouvelle réponse. Le fil s’ajoute à « Fils suivis », en haut de la barre latérale.'
             }
           >
-            {following ? (
-              <EyeClosed className="icon" aria-hidden="true" />
-            ) : (
-              <Eye className="icon" aria-hidden="true" />
-            )}
-            {following ? 'Ne plus suivre' : 'Suivre ce fil'}
-          </Button>
+            <Button
+              size="sm"
+              variant="text"
+              aria-pressed={following}
+              onClick={() =>
+                void session.api
+                  .follow(channel.id, thread, !following)
+                  .then(() => session.refresh('following'))
+                  .catch(toastError)
+              }
+            >
+              {following ? (
+                <EyeClosed className="icon" aria-hidden="true" />
+              ) : (
+                <Eye className="icon" aria-hidden="true" />
+              )}
+              {following ? 'Ne plus suivre' : 'Suivre ce fil'}
+            </Button>
+          </Tooltip>
         </div>
       )}
       {query.isPending ? (
