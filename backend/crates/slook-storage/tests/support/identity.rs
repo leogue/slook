@@ -317,13 +317,19 @@ async fn registration_login_rotation_and_revocation() {
         .execute(&owner)
         .await
         .unwrap();
-    assert_eq!(store.active_sessions(&stale).await, Err(Error::Denied));
-    assert_eq!(store.recent_events(&stale).await, Err(Error::Denied));
+    assert_eq!(
+        store.active_sessions(&stale).await,
+        Err(Error::Reauthenticate)
+    );
+    assert_eq!(
+        store.recent_events(&stale).await,
+        Err(Error::Reauthenticate)
+    );
     assert!(matches!(
         store
             .start_enrollment(Authorization::RecentSession(&stale))
             .await,
-        Err(Error::Denied)
+        Err(Error::Reauthenticate)
     ));
     sqlx::query(
         "UPDATE identity.session SET last_used_at=now()-interval '31 minutes' WHERE digest=$1",
@@ -333,6 +339,7 @@ async fn registration_login_rotation_and_revocation() {
     .await
     .unwrap();
     assert_eq!(store.authenticate(&stale).await, Err(Error::Denied));
+    assert_eq!(store.active_sessions(&stale).await, Err(Error::Denied));
     let active = login(&store, &mut device_b, None).await.unwrap();
     sqlx::query("UPDATE identity.account SET state='disabled'")
         .execute(&owner)

@@ -4,9 +4,9 @@ mod flows;
 mod live;
 mod messaging;
 pub mod objects;
+mod reply;
 use axum::{
     Json, Router,
-    body::Body,
     extract::{DefaultBodyLimit, Path, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
@@ -14,6 +14,7 @@ use axum::{
     routing::{delete, get, post},
 };
 use flows::{Flows, Pending};
+use reply::{every, problem};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use slook_auth::{PasskeyVerifier, PublicKeyCredential, RegisterPublicKeyCredential};
@@ -98,19 +99,18 @@ pub fn router_with_objects(
 async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
     let mut origin = req.headers().get_all(header::ORIGIN).iter();
     let allowed = match origin.next() {
-        None => req.method().is_safe(),
+        // A browser always sends Origin when it opens a WebSocket.
+        None => req.method().is_safe() && !req.headers().contains_key(header::UPGRADE),
         Some(value) => value.as_bytes() == app.origin.as_bytes() && origin.next().is_none(),
     };
     let mut res = if allowed {
         next.run(req).await
     } else {
-        StatusCode::FORBIDDEN.into_response()
+        problem(StatusCode::FORBIDDEN, "origin_denied")
     };
     // Never reflect malformed credential fields or internal database diagnostics.
-    if res.status().is_client_error() || res.status().is_server_error() {
-        *res.body_mut() = Body::empty();
-        res.headers_mut().remove(header::CONTENT_LENGTH);
-        res.headers_mut().remove(header::CONTENT_TYPE);
+    if allowed && (res.status().is_client_error() || res.status().is_server_error()) {
+        res = reply::uniform(res);
     }
     let headers = res.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -128,6 +128,7 @@ async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
 fn status(error: Error) -> StatusCode {
     match error {
         Error::Denied => StatusCode::UNAUTHORIZED,
+        Error::Reauthenticate => StatusCode::FORBIDDEN,
         Error::LastKey => StatusCode::CONFLICT,
         Error::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
@@ -291,8 +292,8 @@ async fn me(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
     let id = Uuid::from(account(&app, &headers).await?);
     Ok(Json(json!({"account_id":id})))
 }
-async fn active_sessions(State(app): State<App>, headers: HeaderMap) -> Api<Json<Vec<Value>>> {
-    Ok(Json(
+async fn active_sessions(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
+    Ok(every(
         app.identity
             .active_sessions(&session(&headers)?)
             .await
@@ -310,8 +311,8 @@ async fn revoke_session(
         .map_err(status)?;
     Ok(StatusCode::NO_CONTENT)
 }
-async fn security_events(State(app): State<App>, headers: HeaderMap) -> Api<Json<Vec<Value>>> {
-    Ok(Json(
+async fn security_events(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
+    Ok(every(
         app.identity
             .recent_events(&session(&headers)?)
             .await
@@ -324,7 +325,7 @@ async fn keys(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
         .list_keys(&session(&headers)?)
         .await
         .map_err(status)?;
-    Ok(Json(json!({"ids":ids})))
+    Ok(every(ids.iter().map(|id| json!({"id":id})).collect()))
 }
 async fn revoke(
     State(app): State<App>,

@@ -15,6 +15,8 @@ type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Denied,
+    /// The session is valid but its passkey ceremony is older than five minutes.
+    Reauthenticate,
     LastKey,
     Unavailable,
 }
@@ -107,7 +109,18 @@ impl IdentityStore {
             WHERE s.digest=$1 AND s.account_id=$2 AND k.rp_id=$3 AND k.revoked_at IS NULL AND s.revoked_at IS NULL
             AND s.issued_at > clock_timestamp()-interval '5 minutes' AND s.expires_at > clock_timestamp() FOR UPDATE OF s")
             .bind(digest).bind(row.0).bind(self.verifier.rp_id()).fetch_optional(&mut **tx).await?;
-        valid.ok_or(Error::Denied)?;
+        if valid.is_none() {
+            let usable = sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM identity.session s
+                JOIN identity.passkey k ON k.id=s.passkey_id AND k.account_id=s.account_id
+                WHERE s.digest=$1 AND s.account_id=$2 AND k.rp_id=$3 AND k.revoked_at IS NULL AND s.revoked_at IS NULL
+                AND s.expires_at > clock_timestamp() AND s.last_used_at > clock_timestamp()-interval '30 minutes')")
+                .bind(digest).bind(row.0).bind(self.verifier.rp_id()).fetch_one(&mut **tx).await?;
+            return Err(if usable {
+                Error::Reauthenticate
+            } else {
+                Error::Denied
+            });
+        }
         Ok(row)
     }
 

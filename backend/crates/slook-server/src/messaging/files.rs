@@ -1,6 +1,6 @@
 use super::{
     Api, App, HeaderMap, Json, MessageTarget, Path, Router, State, StatusCode, Uuid, Value,
-    Workspace, get, json, scope, single, status,
+    Workspace, every, get, json, scope, single, status,
 };
 use axum::{
     body::{Body, to_bytes},
@@ -43,9 +43,9 @@ async fn similar(
     State(app): State<App>,
     headers: HeaderMap,
     Path(t): Path<Target>,
-) -> Api<Json<Vec<Value>>> {
+) -> Api<Json<Value>> {
     let ws = scope(&app, &headers, t.org, t.workspace).await?;
-    Ok(Json(
+    Ok(every(
         ws.similar(t.channel, t.message, t.file)
             .await
             .map_err(status)?,

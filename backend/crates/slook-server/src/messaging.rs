@@ -2,9 +2,10 @@ use super::{
     Api, App, HeaderMap, Json, Path, Router, State, StatusCode, Uuid, Value, WorkspaceKey, account,
     get, json, post,
 };
+use crate::reply::{every, page};
 use axum::{extract::Query, routing::patch};
 use serde::Deserialize;
-use slook_storage::messaging::{Error, Workspace};
+use slook_storage::messaging::{Error, Position, Workspace};
 mod attachments;
 mod channels;
 mod files;
@@ -132,22 +133,24 @@ async fn inbox(
     State(app): State<App>,
     headers: HeaderMap,
     Path((org, ws)): Path<(Uuid, Uuid)>,
-    Query(page): Query<InboxPage>,
-) -> Api<Json<Vec<Value>>> {
-    Ok(Json(
+    Query(q): Query<InboxPage>,
+) -> Api<Json<Value>> {
+    Ok(page(
         scope(&app, &headers, org, ws)
             .await?
-            .inbox(page.before)
+            .inbox(q.before)
             .await
             .map_err(status)?,
+        50,
+        "message_id",
     ))
 }
 async fn list(
     State(app): State<App>,
     headers: HeaderMap,
     Path((org, id)): Path<(Uuid, Uuid)>,
-) -> Api<Json<Vec<Value>>> {
-    Ok(Json(
+) -> Api<Json<Value>> {
+    Ok(every(
         scope(&app, &headers, org, id)
             .await?
             .channels()
@@ -294,7 +297,7 @@ async fn search(
     headers: HeaderMap,
     Path((org, ws)): Path<(Uuid, Uuid)>,
     Json(body): Json<Search>,
-) -> Api<Json<Vec<Value>>> {
+) -> Api<Json<Value>> {
     let mut target = scope(&app, &headers, org, ws).await?;
     let mut embedding = body.semantic;
     if body.clipstral {
@@ -324,7 +327,7 @@ async fn search(
     let semantic = embedding
         .as_ref()
         .map(|s| (s.model.as_str(), s.vector.as_slice()));
-    Ok(Json(
+    Ok(every(
         target
             .search(
                 &body.q,
@@ -340,8 +343,8 @@ async fn search(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Filter {
-    #[serde(default)]
-    after: i64,
+    after: Option<i64>,
+    before: Option<i64>,
     thread_id: Option<Uuid>,
     q: Option<String>,
 }
@@ -350,13 +353,18 @@ async fn history(
     headers: HeaderMap,
     Path(t): Path<Target>,
     Query(f): Query<Filter>,
-) -> Api<Json<Vec<Value>>> {
+) -> Api<Json<Value>> {
+    let position = match (f.after, f.before) {
+        (Some(_), Some(_)) => return Err(StatusCode::UNPROCESSABLE_ENTITY),
+        (None, Some(seq)) => Position::Before(seq),
+        (after, None) => Position::After(after.unwrap_or(0)),
+    };
     let items = scope(&app, &headers, t.org, t.workspace)
         .await?
-        .messages(t.channel, f.after, f.thread_id, f.q.as_deref())
+        .history(t.channel, position, f.thread_id, f.q.as_deref())
         .await
         .map_err(status)?;
-    Ok(Json(items))
+    Ok(page(items, 100, "seq"))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -369,13 +377,13 @@ async fn changes(
     headers: HeaderMap,
     Path(t): Path<Target>,
     Query(c): Query<Cursor>,
-) -> Api<Json<Vec<Value>>> {
+) -> Api<Json<Value>> {
     let items = scope(&app, &headers, t.org, t.workspace)
         .await?
         .changes(t.channel, c.after)
         .await
         .map_err(status)?;
-    Ok(Json(items))
+    Ok(page(items, 100, "seq"))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

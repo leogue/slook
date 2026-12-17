@@ -1,6 +1,6 @@
 use super::{
-    Api, App, HeaderMap, Json, Path, Query, Router, State, StatusCode, Uuid, Value, get, json,
-    members::recent, patch, scope, single, status,
+    Api, App, HeaderMap, Json, Path, Query, Router, State, StatusCode, Uuid, Value, every, get,
+    json, members::recent, page, patch, scope, single, status,
 };
 use axum::{
     body::Bytes,
@@ -58,8 +58,8 @@ async fn invitations(
     State(app): State<App>,
     headers: HeaderMap,
     Path((o, w)): Path<(Uuid, Uuid)>,
-) -> Api<Json<Vec<Value>>> {
-    Ok(Json(
+) -> Api<Json<Value>> {
+    Ok(every(
         recent(&app, &headers, o, w)
             .await?
             .team_list(Report::Invitations)
@@ -71,8 +71,8 @@ async fn suspended(
     State(app): State<App>,
     headers: HeaderMap,
     Path((o, w)): Path<(Uuid, Uuid)>,
-) -> Api<Json<Vec<Value>>> {
-    Ok(Json(
+) -> Api<Json<Value>> {
+    Ok(every(
         recent(&app, &headers, o, w)
             .await?
             .team_list(Report::Suspended)
@@ -90,13 +90,15 @@ async fn events(
     headers: HeaderMap,
     Path((o, w)): Path<(Uuid, Uuid)>,
     Query(q): Query<Cursor>,
-) -> Api<Json<Vec<Value>>> {
-    Ok(Json(
+) -> Api<Json<Value>> {
+    Ok(page(
         recent(&app, &headers, o, w)
             .await?
             .team_list(Report::Events(q.before))
             .await
             .map_err(status)?,
+        50,
+        "id",
     ))
 }
 #[derive(Deserialize)]
