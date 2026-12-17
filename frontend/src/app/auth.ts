@@ -34,10 +34,18 @@ export async function login(): Promise<void> {
   await unwrap(api.POST('/v1/auth/login/finish', { body: credential }));
 }
 
-/** First passkey with a one-time code, or one more passkey from a recent session. */
-export async function registerPasskey(enrollment?: string): Promise<void> {
+/**
+ * First passkey with a one-time code, or one more passkey from a recent session. The label
+ * names the passkey in the device's list, to tell several accounts apart.
+ */
+export async function registerPasskey(enrollment?: string, label?: string): Promise<void> {
   const { publicKey } = await unwrap(
-    api.POST('/v1/auth/register/start', { body: enrollment ? { enrollment } : {} }),
+    api.POST('/v1/auth/register/start', {
+      body: {
+        ...(enrollment ? { enrollment } : {}),
+        ...(label ? { label: label.slice(0, 64) } : {}),
+      },
+    }),
   );
   const credential = await ceremony(() =>
     navigator.credentials.create({

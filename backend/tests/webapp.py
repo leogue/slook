@@ -27,8 +27,9 @@ def button(page, name, **options):
     return page.get_by_role('button', name=name, **options)
 
 
-def enroll(page, code):
+def enroll(page, code, name):
     button(page, 'J’ai un code d’invitation').click()
+    page.get_by_label('Prénom et nom').fill(name)
     page.get_by_label('Code d’invitation').fill(code)
     button(page, 'Créer ma passkey').click()
     expect(page.get_by_text('Votre passkey est créée')).to_be_visible()
@@ -36,6 +37,21 @@ def enroll(page, code):
 
 def sign_in(page):
     button(page, 'Se connecter avec une passkey').click()
+
+
+def complete_profile(page, email, title):
+    """The first visit asks for the directory fields; the names come from the enrollment."""
+    welcome = page.get_by_role('dialog', name=re.compile('Bienvenue'))
+    expect(welcome).to_be_visible()
+    if not welcome.get_by_label('Prénom').input_value():
+        welcome.get_by_label('Prénom').fill('Camille')
+        welcome.get_by_label('Nom', exact=True).fill('Durand')
+    welcome.get_by_label('E-mail professionnel').fill('nom@exemple')
+    expect(welcome.get_by_text('Saisissez une adresse')).to_be_visible()
+    welcome.get_by_label('E-mail professionnel').fill(email)
+    welcome.get_by_label('Poste').fill(title)
+    button(welcome, 'Enregistrer mon profil').click()
+    expect(welcome).to_be_hidden()
 
 
 def account_menu(page):
@@ -88,9 +104,11 @@ def run(browser, origin, owner, code=None, shots=None, storage=True):
     expect(owner).to_have_url(re.compile('/login'))
     shot(owner, '01-login')
     if code:
-        enroll(owner, code)
+        enroll(owner, code, 'Camille Durand')
     sign_in(owner)
     expect(owner.get_by_role('navigation', name='Conversations')).to_be_visible()
+    complete_profile(owner, 'camille.durand@example.org', 'Direction')
+    expect(button(owner, re.compile('^Espace :'))).to_be_visible()
 
     # A channel and its first messages.
     button(owner, 'Ajouter un canal').click()
@@ -112,12 +130,12 @@ def run(browser, origin, owner, code=None, shots=None, storage=True):
     nora = open_page(context, origin, problems)
     account_menu(owner).click()
     owner.get_by_role('menuitem', name='Équipe').click()
-    owner.get_by_label('Nom affiché').fill('Nora Petit')
+    owner.get_by_role('main').get_by_label('Nom affiché').fill('Nora Petit')
     button(owner, 'Créer l’invitation').click()
     secret = owner.get_by_test_id('enrollment')
     secret.or_(button(owner, 'Utiliser ma passkey')).first.wait_for()
     confirm_identity(owner)
-    enroll(nora, secret.inner_text())
+    enroll(nora, secret.inner_text(), 'Nora Petit')
     button(owner, 'Fermer').click()
     sign_in(nora)
     expect(nora.get_by_role('heading', name='En attente d’approbation')).to_be_visible()
@@ -137,6 +155,7 @@ def run(browser, origin, owner, code=None, shots=None, storage=True):
 
     # Join the channel: earlier messages are there, as text.
     expect(nora.get_by_role('navigation', name='Conversations')).to_be_visible()
+    complete_profile(nora, 'Nora.Petit@example.org', 'Ingénieure')
     button(nora, 'Ajouter un canal').click()
     button(nora, 'Rejoindre orion').click()
     expect(message(nora, HTML)).to_be_visible()
@@ -256,12 +275,16 @@ def run(browser, origin, owner, code=None, shots=None, storage=True):
     # Settings: a new status reaches the others.
     account_menu(nora).click()
     nora.get_by_role('menuitem', name='Réglages').click()
-    nora.get_by_label('Statut').fill('En réunion')
-    button(nora, 'Enregistrer').click()
+    nora.get_by_role('main').get_by_label('Statut').fill('En réunion')
+    button(nora.get_by_role('main'), 'Enregistrer', exact=True).click()
     expect(nora.get_by_text('Profil mis à jour')).to_be_visible()
     shot(nora, '06-settings')
     message(owner, 'Un mot en privé').get_by_role('button', name=re.compile('Nora Petit')).first.click()
-    expect(owner.get_by_role('complementary', name='Profil de Nora Petit')).to_contain_text('En réunion')
+    card = owner.get_by_role('complementary', name='Profil de Nora Petit')
+    expect(card).to_contain_text('En réunion')
+    expect(card).to_contain_text('Ingénieure')
+    expect(card.get_by_role('link', name='nora.petit@example.org')).to_have_attribute(
+        'href', 'mailto:nora.petit@example.org')
 
     # Small screen: the list, then a conversation over it.
     owner.set_viewport_size({'width': 390, 'height': 780})

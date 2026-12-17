@@ -47,6 +47,7 @@ import { applyTheme, isDark, theme } from '../app/theme';
 import { toast, toastError, toasts } from '../app/toast';
 import { AddChannelDialog, PeopleDialog } from './channel-dialogs';
 import { type Panel, useGo } from './navigation';
+import { Onboarding } from './onboarding';
 
 /** Top bar, conversations and the inset panel holding the page. */
 export function Shell({ children }: { children: ReactNode }) {
@@ -80,6 +81,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </div>
       <ConfirmIdentity />
+      <Onboarding />
       <AppToast />
     </div>
   );
@@ -195,8 +197,9 @@ function TopBar() {
   }, []);
 
   return (
-    <header className="grid h-12 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 md:grid-cols-[1fr_minmax(0,28rem)_1fr]">
-      <search className="flex min-w-0 justify-center md:col-start-2">
+    <header className="grid h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3 md:grid-cols-[1fr_minmax(0,28rem)_1fr]">
+      <SpaceSwitcher />
+      <search className="flex min-w-0 justify-center">
         <form
           className="w-full max-w-md"
           onSubmit={(event) => {
@@ -218,7 +221,7 @@ function TopBar() {
       </search>
       <IconButton
         size="sm"
-        className="justify-self-end"
+        className="justify-self-end md:col-start-3"
         label={dark ? 'Passer en thème clair' : 'Passer en thème sombre'}
         onClick={() => applyTheme(dark ? 'light' : 'dark')}
       >
@@ -393,16 +396,63 @@ export const myWorkspaces = {
   queryFn: async () => (await unwrap(api.GET('/v1/me/workspaces'))).items,
 };
 
+/** The organization and the workspace in use; the others in one click. */
+function SpaceSwitcher() {
+  const { session, name } = useSpace();
+  const navigate = useNavigate();
+  const menu = useRef<MenuHandle>(null);
+  const { data: spaces = [] } = useQuery(myWorkspaces);
+  const current = spaces.find((space) => space.id === session.space.workspace);
+  const many = new Set(spaces.map((space) => space.org_id)).size > 1;
+  const items: MenuItem[] = spaces.map((space) => ({
+    label: space.name,
+    description: many || space.name !== space.org_name ? space.org_name : undefined,
+    checked: space.id === session.space.workspace,
+    onSelect: () =>
+      void navigate({
+        to: '/w/$org/$workspace',
+        params: { org: space.org_id, workspace: space.id },
+      }),
+  }));
+  const label = name || current?.name || '';
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-label={`Espace : ${label}. Changer d’espace`}
+        onClick={(event) => menu.current?.open(event.currentTarget, 'start')}
+        className="state-layer motion-shape focus-ring flex h-9 max-w-64 min-w-0 items-center gap-2 justify-self-start rounded-sm pr-2 pl-1 text-left enabled:active:rounded-xs"
+      >
+        <span
+          aria-hidden="true"
+          className="grid size-7 shrink-0 place-items-center rounded-xs bg-primary text-label text-on-primary"
+        >
+          {[...label][0]?.toLocaleUpperCase('fr') ?? '·'}
+        </span>
+        <span className="hidden min-w-0 flex-col sm:flex">
+          <span className="truncate text-label text-ink">{label}</span>
+          {current && current.org_name !== label && (
+            <span className="truncate text-label-sm text-ink-muted">{current.org_name}</span>
+          )}
+        </span>
+        <svg className="icon size-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 9.5l4-4 4 4M8 14.5l4 4 4-4" />
+        </svg>
+      </button>
+      <Menu ref={menu} label="Changer d’espace" title="Vos espaces" items={items} />
+    </>
+  );
+}
+
 function Account() {
   const { session, me, name, authorOf } = useSpace();
   const menu = useRef<MenuHandle>(null);
   const go = useGo();
   const navigate = useNavigate();
   const cache = useQueryClient();
-  const { data: spaces = [] } = useQuery(myWorkspaces);
   if (!me) return null;
   const person = authorOf(me.id);
-  const others = spaces.filter((space) => space.id !== session.space.workspace);
 
   async function signOut() {
     try {
@@ -434,19 +484,6 @@ function Account() {
             icon: Palette,
             onSelect: () => void navigate({ to: '/design' }),
           },
-        ]
-      : []),
-    ...(others.length
-      ? [
-          'separator' as const,
-          ...others.map((space) => ({
-            label: space.name,
-            onSelect: () =>
-              void navigate({
-                to: '/w/$org/$workspace',
-                params: { org: space.org_id, workspace: space.id },
-              }),
-          })),
         ]
       : []),
     'separator',

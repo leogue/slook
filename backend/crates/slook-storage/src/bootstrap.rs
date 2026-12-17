@@ -48,8 +48,14 @@ pub async fn provision(
 
 /// Initialize an empty installation once, using a migration connection. The
 /// enrollment secret authorizes only the first public key, not a session.
-pub async fn initialize(owner: &PgPool, name: &str) -> Result<FirstOwner, Error> {
-    if name.trim().is_empty() || name.len() > 128 {
+pub async fn initialize(owner: &PgPool, name: &str, owner_name: &str) -> Result<FirstOwner, Error> {
+    let owner_name = owner_name.trim();
+    if name.trim().is_empty()
+        || name.len() > 128
+        || owner_name.is_empty()
+        || owner_name.chars().count() > 100
+        || owner_name.chars().any(char::is_control)
+    {
         return Err(Error::Denied);
     }
     let mut tx = owner.begin().await?;
@@ -90,8 +96,8 @@ pub async fn initialize(owner: &PgPool, name: &str) -> Result<FirstOwner, Error>
         .bind(name)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO slook.principal(org_id,id,kind,state,account_id,org_role) VALUES($1,$2,'human','active',$3,'owner')")
-        .bind(org).bind(principal).bind(account).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO slook.principal(org_id,id,kind,state,account_id,org_role,display_name) VALUES($1,$2,'human','active',$3,'owner',$4)")
+        .bind(org).bind(principal).bind(account).bind(owner_name).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO slook.workspace_membership(org_id,workspace_id,principal_id,state) VALUES($1,$2,$3,'active')")
         .bind(org).bind(workspace).bind(principal).execute(&mut *tx).await?;
     tx.commit().await?;

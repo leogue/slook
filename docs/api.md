@@ -7,7 +7,7 @@ docker compose -f compose.dev.yaml up -d --build gateway
 docker compose -f compose.dev.yaml run --rm --no-deps migrate cargo run --locked -p slook-server -- init
 ```
 
-`init` et `provision` exigent une sortie vers un terminal privé. Hors terminal, ils refusent de créer le compte avant toute écriture. L’option `--allow-secret-stdout` est réservée aux automatisations qui capturent le secret en mémoire sans journaliser la sortie, comme le test Chrome. Ne pas l’utiliser dans une commande dont la sortie est archivée.
+`init` lit `SLOOK_ORG_NAME` et, en option, `SLOOK_OWNER_NAME` (nom affiché du propriétaire, « Propriétaire » sinon). `init` et `provision` exigent une sortie vers un terminal privé. Hors terminal, ils refusent de créer le compte avant toute écriture. L’option `--allow-secret-stdout` est réservée aux automatisations qui capturent le secret en mémoire sans journaliser la sortie, comme le test Chrome. Ne pas l’utiliser dans une commande dont la sortie est archivée.
 
 La première commande crée une base locale dédiée, exécute les migrations puis lance l’API derrière Caddy, sur `https://localhost:8443`. Le certificat local de Caddy n’est pas approuvé automatiquement. Ne pas désactiver la vérification TLS du système. La seconde commande est réservée au premier propriétaire vérifié et **ne fonctionne que sur une base vide**. Elle affiche les UUID d’organisation et d’espace et un secret d’enrôlement valable dix minutes. Le remettre en personne, ne jamais le partager dans une issue, une URL ou un journal. En cas d’expiration, pas de réémission automatique. Ne pas utiliser de données réelles. Ajouter `-f compose.web.yaml` pour servir aussi le [client web](../frontend/README.md) sur la même adresse. `docker compose -f compose.dev.yaml down` conserve les données et le certificat.
 
@@ -270,7 +270,7 @@ Préfixe `/v1/organizations/{org}/workspaces/{workspace}`. Les commandes adminis
 ### Inviter une personne sans compte
 
 1. Un administrateur ou propriétaire appelle `POST /invitations` avec `{"display_name":"Alex","guest":true}`. `201` renvoie `principal_id` et `enrollment` **une seule fois**. Transmettre cette autorisation de première clé en privé, jamais dans une URL, une trace ou un canal. Elle expire après dix minutes. Limite de 100 invitations ouvertes et 100 créations par heure par organisation.
-2. La personne utilise `/v1/auth/register/start` avec `enrollment`, enregistre sa passkey, puis se connecte séparément par WebAuthn. Aucun accès à l’espace à cette étape. Elle communique son `account_id` à l’administrateur par un canal indépendant vérifié.
+2. La personne utilise `/v1/auth/register/start` avec `enrollment` et, si elle le souhaite, `label` (1 à 64 caractères, « Slook » par défaut) : le nom sous lequel son appareil range la passkey, pour distinguer plusieurs comptes. Ce n’est ni un identifiant ni une preuve d’identité. Elle enregistre sa passkey, puis se connecte séparément par WebAuthn. Aucun accès à l’espace à cette étape. Elle communique son `account_id` à l’administrateur par un canal indépendant vérifié.
 3. Après vérification de l’identité, appeler `POST /members/{principal}/approve` comme ci-dessous. Ne jamais approuver une demande sur la seule possession du secret. Cette procédure ne rattache pas un compte global existant et ne remplace pas le partage d’espaces.
 
 `GET /invitations` liste les invitations de cet espace avec `pending`, `expired`, `enrolled` ou `awaiting_approval`, sans identifiant global ni secret. `DELETE /invitations/{principal}` annule la demande et retire l’autorisation d’enrôlement si elle existe. Un compte déjà enrôlé ne reçoit aucun accès à l’espace. Pour renouveler une invitation expirée, annuler puis recommencer.
@@ -279,7 +279,7 @@ Un **invité** n’accède qu’aux canaux auxquels un responsable l’ajoute, m
 
 ### Profil et accès
 
-- `PATCH /profile` : `{"display_name":"Alex","status":"En réunion"}` ; au moins un champ. Nom non vide de 100 caractères maximum, statut libre de 120 caractères maximum, `""` pour l’effacer. Profil commun aux espaces de cette organisation, pas de présence déduite.
+- `PATCH /profile` : `{"display_name":"Alex","status":"En réunion","given_name":"Alex","family_name":"Martin","email":"alex.martin@example.org","title":"Design"}` ; au moins un champ. Nom affiché non vide de 100 caractères maximum, statut de 120, prénom, nom et poste de 100, `""` pour effacer. L’e-mail professionnel (254 caractères, forme seule vérifiée, enregistré en minuscules) sert à joindre la personne : il n’est ni vérifié, ni unique, ni utilisé pour se connecter. `GET /members` renvoie ces champs. Profil commun aux espaces de cette organisation, pas de présence déduite.
 - `PUT /profile/avatar` : corps `application/octet-stream`, exactement 64 × 64 pixels RGBA8 bruts (16 384 octets, lignes de haut en bas). Le client décode et recadre localement. `DELETE /profile/avatar` retire l’avatar. `GET /members/{principal}/avatar` renvoie les octets ou `404`. Aucun lien externe ni décodeur d’image côté serveur.
 - `PATCH /members/{principal}/access` : propriétaire de l’organisation uniquement. `{"action":"admin"}` ou `member` modifie le rôle dans **toute l’organisation**. `suspend` retire les participations et le rôle administrateur. `reactivate` rétablit le rôle membre et les espaces encore accordés, pas les anciens directs ni les participations privées. Le compte global et les autres organisations restent indépendants. Ni auto-modification ni modification d’un propriétaire. Transférer les canaux avant une suspension planifiée.
 - `GET /suspended` : personnes suspendues encore rattachées à l’espace. `GET /team-events?before={id}` : 50 derniers événements de gestion de l’équipe, ordre décroissant, curseur exclusif. L’événement indique l’acteur local, l’action, la cible et l’horodatage, jamais les secrets ni les messages. Portée : espace dans lequel la commande a été exécutée ; ce n’est pas un journal de toutes les actions de la plateforme.
@@ -311,6 +311,8 @@ docker compose -f compose.dev.yaml run --rm --no-deps \
   -e SLOOK_ORG_ID="$ORG" -e SLOOK_WORKSPACE_ID="$WORKSPACE" -e SLOOK_MEMBER_NAME="$NAME" \
   migrate cargo run --locked -p slook-server -- provision
 ```
+
+Pour tester à plusieurs en local, `sh infra/dev/people.sh` crée des personnes fictives, écrit leurs codes dans `~/slook-codes.txt` (lisible par vous seul) et approuve chacune après sa première connexion, au nom du propriétaire. Réservé à la base jetable de `compose.dev.yaml` : il agit directement en SQL.
 
 L’opérateur conserve l’ID du principal et remet le secret de première clé uniquement au destinataire. Après enrôlement et connexion, celui-ci communique le `account_id` de `/v1/me` à l’administrateur via un canal indépendant vérifié. Le compte reste sans accès à l’espace jusqu’à l’approbation. Il ne faut jamais rapprocher deux utilisateurs par leur nom. Ce parcours n’ajoute pas un compte préexistant à un autre tenant.
 

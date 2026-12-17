@@ -56,9 +56,15 @@ async fn run() -> Result<()> {
         }
         "init" => {
             let owner = pool("SLOOK_MIGRATOR_URL", "slook_migrator").await?;
-            let setup = slook_storage::bootstrap::initialize(&owner, &setting("SLOOK_ORG_NAME")?)
-                .await
-                .map_err(|_| "bootstrap refused or unavailable")?;
+            // Optional: the owner can still change it in the profile.
+            let owner_name = env::var("SLOOK_OWNER_NAME").unwrap_or_else(|_| "Propriétaire".into());
+            let setup = slook_storage::bootstrap::initialize(
+                &owner,
+                &setting("SLOOK_ORG_NAME")?,
+                &owner_name,
+            )
+            .await
+            .map_err(|_| "bootstrap refused or unavailable")?;
             println!(
                 "Organization: {}\nWorkspace: {}\nFirst key authorization (10 min, keep private): {}",
                 setup.organization,

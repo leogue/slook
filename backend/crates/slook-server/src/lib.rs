@@ -188,12 +188,19 @@ fn consume(app: &App, headers: &HeaderMap) -> Api<Pending> {
 #[serde(deny_unknown_fields)]
 struct Start {
     enrollment: Option<String>,
+    /// Shown by the authenticator to tell passkeys apart; never an identifier.
+    label: Option<String>,
 }
 async fn register_start(
     State(app): State<App>,
     headers: HeaderMap,
     Json(body): Json<Start>,
 ) -> Api<Response> {
+    let label = match body.label.as_deref().map(str::trim) {
+        None | Some("") => "Slook",
+        Some(label) if label.chars().count() <= 64 && !label.chars().any(char::is_control) => label,
+        Some(_) => return Err(StatusCode::UNPROCESSABLE_ENTITY),
+    };
     let (token, first) = match body.enrollment {
         Some(code) => (Token::parse(&code).map_err(status)?, true),
         None => (session(&headers)?, false),
@@ -203,7 +210,11 @@ async fn register_start(
     } else {
         Authorization::RecentSession(&token)
     };
-    let (options, pending) = app.identity.start_enrollment(auth).await.map_err(status)?;
+    let (options, pending) = app
+        .identity
+        .start_enrollment(auth, label)
+        .await
+        .map_err(status)?;
     challenge(
         &app,
         &headers,

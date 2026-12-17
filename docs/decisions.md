@@ -67,3 +67,17 @@ Le [client TypeScript](../clients/typescript/README.md) reste un paquet séparé
 ## ADR-015 — Client web monopage TanStack (proposé)
 
 Un client React monopage (TanStack Router par fichiers, TanStack Query, Vite, Tailwind CSS v4), servi en fichiers statiques sur la même origine que l’API. Écarter un rendu serveur Node (TanStack Start, Next.js) : un second runtime serveur à exploiter et à sécuriser, alors qu’Axum porte déjà sessions et droits, et que la recherche n’a pas besoin d’indexation publique. La même origine garde des cookies de session stricts et un seul RP WebAuthn ([ADR-009](#adr-009--passkeys-découvrables-et-état-de-cérémonie-côté-serveur)). Le client s’appuie sur le [client TypeScript](../clients/typescript/README.md) généré, lié depuis ses sources. Les pages sont servies avec une politique de contenu limitée à leur origine. Le design system est repris de Sky et porté de Svelte vers React ; voir [la fiche](design-system.md). Coût : premier affichage après chargement du bundle, pas de rendu sans JavaScript. Réévaluer si des pages publiques ou des contraintes de performance mesurées l’exigent ; TanStack Start reste compatible avec les mêmes routes.
+
+## ADR-016 — Création d’organisation en libre-service et annuaire d’entreprise (proposé)
+
+Aujourd’hui, une organisation naît seulement de `init`, lancé par un opérateur vérifié, et une personne n’entre que sur invitation approuvée. Le profil porte prénom, nom, e-mail professionnel et poste, déclarés par la personne : l’adresse sert à identifier et joindre, jamais à se connecter ni à rapprocher deux comptes ([sécurité](security.md)). Le sélecteur en haut à gauche liste les espaces de toutes les organisations du compte.
+
+Proposition, à valider avant tout code :
+
+1. **Arrivée.** Une personne invitée rejoint l’organisation qui l’invite, comme aujourd’hui. Sans invitation, la création d’un compte propose de créer une organisation vide dont elle est propriétaire, avec un espace par défaut. Aucune organisation existante n’est jamais déduite du domaine de l’adresse saisie.
+2. **Ouverture contrôlée.** Création libre désactivée par défaut au niveau de l’instance. Quotas par compte (organisations créées, invitations) et liste d’attente possible, pour ne pas en faire un moyen d’envoyer des codes en masse.
+3. **Annuaire d’entreprise (SSO).** Une organisation peut relier un fournisseur OIDC (Entra ID, Google Workspace, Okta) puis SAML si un client l’exige. L’annuaire fournit nom, prénom, e-mail, poste et appartenance ; il **remplace l’approbation manuelle** pour les personnes qu’il certifie, pas la passkey : la connexion reste par passkey, l’annuaire sert à l’enrôlement et au retrait. Un compte relié garde un identifiant stable (`iss` + `sub`), jamais l’e-mail.
+4. **Domaines vérifiés.** Un domaine ne compte qu’après preuve DNS (enregistrement TXT). Il permet de proposer l’organisation à une personne certifiée par l’annuaire, jamais de l’y ajouter sur la seule adresse.
+5. **SCIM 2.0.** Création, modification et suspension des personnes depuis l’annuaire. Une suspension SCIM révoque sessions et participations comme une suspension manuelle, dans la même transaction.
+
+Coût : un second chemin d’entrée à auditer, la gestion des secrets et certificats des fournisseurs, des tests d’isolation sur les liens d’annuaire (table avec `org_id` et RLS forcée) et des quotas. Écarté : connexion par lien e-mail ou mot de passe, rapprochement automatique par adresse, organisation partagée par défaut entre inconnus.

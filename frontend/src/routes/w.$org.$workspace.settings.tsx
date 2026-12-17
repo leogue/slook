@@ -1,7 +1,7 @@
 import { unwrap } from '@slook/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { type FormEvent, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Avatar, Badge, Button, formatDay, formatTime, Select, Switch, TextField } from '#ui';
 import { api, type Member, type Schemas } from '../app/api';
 import { recent, registerPasskey } from '../app/auth';
@@ -9,6 +9,7 @@ import { imageToPixels } from '../app/avatar';
 import { useSpace } from '../app/space';
 import { applyTheme, type Theme, theme } from '../app/theme';
 import { toast, toastError } from '../app/toast';
+import { ProfileForm } from '../features/onboarding';
 import { Loaded, Page, Row, Section } from '../features/page';
 
 export const Route = createFileRoute('/w/$org/$workspace/settings')({ component: SettingsPage });
@@ -41,8 +42,6 @@ function ProfileSection({ me }: { me: Member }) {
   const { session, authorOf } = useSpace();
   const person = authorOf(me.id);
   const picker = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState(me.display_name);
-  const [status, setStatus] = useState(me.status);
   const [busy, setBusy] = useState(false);
 
   async function run(action: () => Promise<unknown>, done: string) {
@@ -59,7 +58,10 @@ function ProfileSection({ me }: { me: Member }) {
   }
 
   return (
-    <Section title="Profil" description="Visible par les membres de cet espace.">
+    <Section
+      title="Profil"
+      description="Visible par les membres de cet espace. Rien ici ne sert à se connecter."
+    >
       <div className="flex flex-wrap items-center gap-4">
         <Avatar label="" seed={person.name} src={person.avatar} size="xl">
           {person.initials}
@@ -94,40 +96,7 @@ function ProfileSection({ me }: { me: Member }) {
           </Button>
         )}
       </div>
-      <form
-        className="grid gap-4"
-        onSubmit={(event: FormEvent) => {
-          event.preventDefault();
-          void run(
-            () => session.api.profile({ display_name: name.trim(), status: status.trim() }),
-            'Profil mis à jour',
-          );
-        }}
-      >
-        <TextField
-          label="Nom affiché"
-          value={name}
-          maxLength={100}
-          required
-          onChange={(event) => setName(event.target.value)}
-        />
-        <TextField
-          label="Statut"
-          placeholder="En déplacement jusqu’à jeudi"
-          value={status}
-          maxLength={100}
-          onChange={(event) => setStatus(event.target.value)}
-        />
-        <Button
-          type="submit"
-          className="justify-self-start"
-          disabled={
-            busy || !name.trim() || (name.trim() === me.display_name && status.trim() === me.status)
-          }
-        >
-          Enregistrer
-        </Button>
-      </form>
+      <ProfileForm me={me} submitLabel="Enregistrer" status />
     </Section>
   );
 }
@@ -265,6 +234,7 @@ const events: Record<Schemas['SecurityEvent']['kind'], string> = {
 };
 
 function SecuritySection() {
+  const { me } = useSpace();
   const cache = useQueryClient();
   const navigate = useNavigate();
   const passkeys = useQuery({
@@ -340,7 +310,12 @@ function SecuritySection() {
         <Button
           variant="tonal"
           className="justify-self-start"
-          onClick={() => void run(() => registerPasskey(), 'Passkey ajoutée')}
+          onClick={() =>
+            void run(
+              () => registerPasskey(undefined, me ? `${me.display_name} · Slook` : undefined),
+              'Passkey ajoutée',
+            )
+          }
         >
           Ajouter une passkey
         </Button>

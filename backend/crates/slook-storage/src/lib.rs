@@ -60,8 +60,16 @@ pub async fn account_workspaces(
         let Ok(org) = OrganizationId::try_from(id) else {
             continue;
         };
+        let mut tx = begin_organization(pool, account, org).await?;
+        let name: Option<String> =
+            sqlx::query_scalar("SELECT name FROM slook.organization WHERE org_id=$1")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        tx.commit().await?;
         for mut workspace in workspaces(pool, account, org).await? {
             workspace["org_id"] = id.to_string().into();
+            workspace["org_name"] = name.clone().unwrap_or_default().into();
             found.push(workspace);
         }
     }

@@ -13,11 +13,40 @@ pub enum Report {
     Suspended,
     Events(Option<i64>),
 }
+/// Fields left at `None` keep their value; an empty string clears an optional field.
+#[derive(Default, Clone, Copy)]
+pub struct Fields<'a> {
+    pub display_name: Option<&'a str>,
+    pub status: Option<&'a str>,
+    pub given_name: Option<&'a str>,
+    pub family_name: Option<&'a str>,
+    pub email: Option<&'a str>,
+    pub title: Option<&'a str>,
+}
+
+/// A plausible professional address: shape and length only, nothing is sent to it.
+pub fn valid_email(address: &str) -> bool {
+    let Some((local, domain)) = address.split_once('@') else {
+        return false;
+    };
+    address.len() <= 254
+        && !local.is_empty()
+        && !address.chars().any(|c| c.is_whitespace() || c.is_control())
+        && !domain.contains('@')
+        && domain.split('.').count() > 1
+        && domain.split('.').all(|part| !part.is_empty())
+}
+
+fn trim(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim)
+}
+
+fn short_text(value: Option<&str>, limit: usize) -> bool {
+    value.is_none_or(|s| s.chars().count() <= limit && !s.chars().any(char::is_control))
+}
+
 pub enum Profile<'a> {
-    Fields {
-        display_name: Option<&'a str>,
-        status: Option<&'a str>,
-    },
+    Fields(Fields<'a>),
     Avatar(Option<&'a [u8]>),
 }
 
@@ -90,36 +119,57 @@ impl Workspace<'_> {
         Ok(rows)
     }
     pub async fn profile(&self, update: Profile<'_>) -> Result<()> {
-        let (name, status, avatar, clear) = match update {
-            Profile::Fields {
-                display_name,
-                status,
-            } => {
-                let name = display_name.map(str::trim);
-                if (name.is_none() && status.is_none())
-                    || name.is_some_and(|s| !slook_domain::channel::valid_title(s))
-                    || status
-                        .is_some_and(|s| s.chars().count() > 120 || s.chars().any(char::is_control))
+        let (fields, avatar, clear) = match update {
+            Profile::Fields(fields) => {
+                let fields = Fields {
+                    display_name: trim(fields.display_name),
+                    status: fields.status,
+                    given_name: trim(fields.given_name),
+                    family_name: trim(fields.family_name),
+                    email: trim(fields.email),
+                    title: trim(fields.title),
+                };
+                let Fields {
+                    display_name,
+                    status,
+                    given_name,
+                    family_name,
+                    email,
+                    title,
+                } = fields;
+                if [display_name, status, given_name, family_name, email, title]
+                    .iter()
+                    .all(Option::is_none)
+                    || display_name.is_some_and(|s| !slook_domain::channel::valid_title(s))
+                    || !short_text(status, 120)
+                    || !short_text(given_name, 100)
+                    || !short_text(family_name, 100)
+                    || !short_text(title, 100)
+                    || email.is_some_and(|s| !s.is_empty() && !valid_email(s))
                 {
                     return Err(Error::Invalid);
                 }
-                (name, status, None, false)
+                (fields, None, false)
             }
             Profile::Avatar(pixels) => {
                 if pixels.is_some_and(|data| data.len() != 64 * 64 * 4) {
                     return Err(Error::Invalid);
                 }
-                (None, None, pixels, pixels.is_none())
+                (Fields::default(), pixels, pixels.is_none())
             }
         };
         let mut tx = self.transaction().await?;
-        sqlx::query("SELECT slook.profile($1,$2,$3,$4,$5,$6)")
+        sqlx::query("SELECT slook.profile($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
             .bind(self.org())
             .bind(self.id())
-            .bind(name)
-            .bind(status)
+            .bind(fields.display_name)
+            .bind(fields.status)
             .bind(avatar)
             .bind(clear)
+            .bind(fields.given_name)
+            .bind(fields.family_name)
+            .bind(fields.email)
+            .bind(fields.title)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;

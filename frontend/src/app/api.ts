@@ -212,8 +212,14 @@ export function spaceApi(space: Space) {
         }),
       ),
 
-    profile: (body: { display_name?: string; status?: string }) =>
-      unwrap(api.PATCH(`${W}/profile`, { params: { path }, body })),
+    profile: (body: {
+      display_name?: string;
+      status?: string;
+      given_name?: string;
+      family_name?: string;
+      email?: string;
+      title?: string;
+    }) => unwrap(api.PATCH(`${W}/profile`, { params: { path }, body })),
     uploadAvatar: (pixels: Blob) =>
       unwrap(api.PUT(`${W}/profile/avatar`, { params: { path }, body: pixels })),
     deleteAvatar: () => unwrap(api.DELETE(`${W}/profile/avatar`, { params: { path } })),

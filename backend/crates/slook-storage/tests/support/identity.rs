@@ -29,17 +29,19 @@ async fn invited_passkey(
     let (principal, code) = admin.invite("New guest", true).await.unwrap();
     assert!(store.authenticate(&code).await.is_err());
     let (options, pending) = store
-        .start_enrollment(Authorization::FirstKey(&code))
+        .start_enrollment(Authorization::FirstKey(&code), "Nora Petit")
         .await
         .unwrap();
     let mut guest = device();
+    // The authenticator lists the passkey under this name, never used to sign in.
+    assert_eq!(options.public_key.user.name, "Nora Petit");
     store
         .finish_enrollment(pending, &register(&mut guest, options).await)
         .await
         .unwrap();
     assert!(
         store
-            .start_enrollment(Authorization::FirstKey(&code))
+            .start_enrollment(Authorization::FirstKey(&code), "Synthetic")
             .await
             .is_err()
     );
@@ -149,9 +151,11 @@ async fn registration_login_rotation_and_revocation() {
             .is_err()
     );
     let store = IdentityStore::new(identity, PasskeyVerifier::new(ORIGIN).unwrap());
-    let setup = bootstrap::initialize(&owner, "Demo").await.unwrap();
+    let setup = bootstrap::initialize(&owner, "Demo", "Owner")
+        .await
+        .unwrap();
     assert!(matches!(
-        bootstrap::initialize(&owner, "Second").await,
+        bootstrap::initialize(&owner, "Second", "Owner").await,
         Err(Error::Denied)
     ));
     assert_eq!(
@@ -161,11 +165,11 @@ async fn registration_login_rotation_and_revocation() {
     let mut device_a = device();
     let mut device_b = device();
     let (options, first) = store
-        .start_enrollment(Authorization::FirstKey(&setup.enrollment))
+        .start_enrollment(Authorization::FirstKey(&setup.enrollment), "Synthetic")
         .await
         .unwrap();
     let (other_options, other) = store
-        .start_enrollment(Authorization::FirstKey(&setup.enrollment))
+        .start_enrollment(Authorization::FirstKey(&setup.enrollment), "Synthetic")
         .await
         .unwrap();
     let first_id = store
@@ -195,7 +199,7 @@ async fn registration_login_rotation_and_revocation() {
         .await
         .unwrap();
     let (options, pending) = store
-        .start_enrollment(Authorization::FirstKey(&code))
+        .start_enrollment(Authorization::FirstKey(&code), "Synthetic")
         .await
         .unwrap();
     let mut guest = device();
@@ -262,7 +266,7 @@ async fn registration_login_rotation_and_revocation() {
         Err(Error::LastKey)
     );
     let (options, extra) = store
-        .start_enrollment(Authorization::RecentSession(&rotated))
+        .start_enrollment(Authorization::RecentSession(&rotated), "Synthetic")
         .await
         .unwrap();
     let second_id = store
@@ -327,7 +331,7 @@ async fn registration_login_rotation_and_revocation() {
     );
     assert!(matches!(
         store
-            .start_enrollment(Authorization::RecentSession(&stale))
+            .start_enrollment(Authorization::RecentSession(&stale), "Synthetic")
             .await,
         Err(Error::Reauthenticate)
     ));
