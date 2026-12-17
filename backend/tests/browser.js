@@ -172,16 +172,17 @@ async ([org, workspace, code, archive, pdf]) => {
     const permalink = `${messages}/${related.id}`;
     const original = await request('GET', permalink);
     const reference = { kind: 'quote', message_id: related.id, version: 1 };
-    const quote = await request('POST', messages, { text: 'Comment', reference, mentions: [original.author_id] }, 201,
+    const quote = await request('POST', messages, { text: 'Comment', reference, mentions: [original.author_id], mention_channel: true }, 201,
         { 'Idempotency-Key': crypto.randomUUID() });
     const quoted = await request('GET', `${messages}/${quote.id}`);
-    check(quoted.reference.message_id === related.id && quoted.mentions[0] === original.author_id, 'quote and mention');
+    check(quoted.reference.message_id === related.id && quoted.mentions[0] === original.author_id && quoted.mention_channel, 'quote and mention');
     await request('PUT', permalink + '/save', undefined, 204);
     await request('PUT', permalink + '/pin', undefined, 204);
     check((await request('GET', base + '/saved'))[0].id === original.id, 'private bookmark');
     check((await request('GET', path + '/pins'))[0].id === original.id, 'pin');
     const follow = `${path}/threads/${original.thread_id}/follow`;
     await request('PUT', follow, undefined, 204);
+    check((await request('GET', `${path}/threads/${original.thread_id}`)).following, 'thread summary');
     check((await request('GET', base + '/following'))[0].thread_id === original.thread_id, 'watch');
     const draft = path + '/draft';
     const { revision } = await request('PUT', draft, { text: 'Draft' });

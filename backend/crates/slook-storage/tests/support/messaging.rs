@@ -12,10 +12,7 @@ fn workspace(org: Uuid) -> WorkspaceKey {
     }
 }
 
-#[tokio::test]
-#[ignore = "sh backend/test-postgres.sh"]
-async fn posts_replies_revisions_and_revocation() {
-    let db = "slook_chat_test";
+async fn setup(db: &str) -> (sqlx::PgPool, sqlx::PgPool, sqlx::PgPool) {
     let owner = pool(db, true).await;
     migrations().await.run(&owner).await.unwrap();
     seed(&owner).await;
@@ -32,6 +29,23 @@ async fn posts_replies_revisions_and_revocation() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
+    (owner, app, app2)
+}
+
+#[tokio::test]
+#[ignore = "sh backend/test-postgres.sh"]
+async fn message_tools() {
+    let (_owner, app, app2) = setup("slook_tools_test").await;
+    let alice = Workspace::new(&app, HUMAN.try_into().unwrap(), workspace(A));
+    let bob = Workspace::new(&app2, OTHER.try_into().unwrap(), workspace(A));
+    let other = Workspace::new(&app, HUMAN.try_into().unwrap(), workspace(B));
+    Box::pin(tools::exercise(&alice, &bob, &other)).await;
+}
+
+#[tokio::test]
+#[ignore = "sh backend/test-postgres.sh"]
+async fn posts_replies_revisions_and_revocation() {
+    let (owner, app, app2) = setup("slook_chat_test").await;
     let alice = Workspace::new(&app, HUMAN.try_into().unwrap(), workspace(A));
     let repeat = Workspace::new(&app2, HUMAN.try_into().unwrap(), workspace(A));
     let bob = Workspace::new(&app2, OTHER.try_into().unwrap(), workspace(A));
@@ -960,5 +974,4 @@ async fn posts_replies_revisions_and_revocation() {
         alice.messages(direct, 0, None, None).await,
         Err(Error::Invisible)
     );
-    tools::exercise(&alice, &bob, &other).await;
 }

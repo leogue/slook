@@ -16,6 +16,7 @@ impl Reference {
 pub struct Extras {
     pub reference: Option<Reference>,
     pub mentions: Vec<Uuid>,
+    pub mention_channel: bool,
 }
 impl Extras {
     pub(super) fn fingerprint(&mut self, hash: &mut Sha256) -> Result<()> {
@@ -27,8 +28,8 @@ impl Extras {
             return Err(Error::Invalid);
         }
         // Legacy receipts start with 0 or 1. Keep their fingerprints unchanged.
-        if self.reference.is_some() || !self.mentions.is_empty() {
-            hash.update([2, self.mentions.len() as u8]);
+        if self.reference.is_some() || !self.mentions.is_empty() || self.mention_channel {
+            hash.update([2, u8::from(self.mention_channel), self.mentions.len() as u8]);
             for id in &self.mentions {
                 hash.update(id.as_bytes());
             }
@@ -114,6 +115,22 @@ impl Workspace<'_> {
             .bind(self.org()).bind(self.id()).bind(pins).bind(before).fetch_all(&mut *tx).await?;
         tx.commit().await?;
         Ok(rows)
+    }
+    pub async fn thread(&self, c: Uuid, t: Uuid) -> Result<Value> {
+        let mut tx = self.transaction().await?;
+        let row=sqlx::query_scalar("WITH messages AS MATERIALIZED (
+            SELECT m.id,m.seq,m.body IS NOT NULL AS live,m.author_id,m.created_at FROM slook.message m JOIN slook.conversation ch ON (ch.org_id,ch.id)=(m.org_id,m.conversation_id)
+            WHERE m.org_id=$1 AND ch.workspace_id=$2 AND ch.id=$3 AND m.thread_id=$4)
+            SELECT jsonb_build_object('thread_id',$4::uuid,'root_id',root.id,'root_deleted',NOT root.live,
+                'reply_count',(SELECT count(*) FROM messages WHERE live AND seq>root.seq),
+                'last_reply_at',(SELECT created_at FROM messages WHERE live AND seq>root.seq ORDER BY seq DESC LIMIT 1),
+                'following',coalesce((SELECT following FROM slook.thread_watch WHERE org_id=$1 AND conversation_id=$3 AND thread_id=$4),false),
+                'unread_replies',(SELECT count(*) FROM messages m JOIN slook.participant p ON p.org_id=$1 AND p.conversation_id=$3
+                    WHERE m.live AND m.seq>root.seq AND m.seq>p.read_seq AND m.author_id<>p.principal_id))
+            FROM messages root ORDER BY root.seq LIMIT 1")
+            .bind(self.org()).bind(self.id()).bind(c).bind(t).fetch_optional(&mut *tx).await?.ok_or(Error::Invisible)?;
+        tx.commit().await?;
+        Ok(row)
     }
     pub async fn watch(&self, c: Uuid, t: Uuid, enabled: bool) -> Result<()> {
         let mut tx = self.transaction().await?;

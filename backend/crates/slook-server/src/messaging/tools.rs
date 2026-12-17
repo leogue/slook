@@ -9,6 +9,7 @@ pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/saved", get(saved))
         .route("/following", get(following))
+        .route("/channels/{channel}/threads/{thread}", get(thread))
         .route("/channels/{channel}/pins", get(pins))
         .route("/channels/{channel}/messages/{message}/edits", get(edits))
         .route(
@@ -124,6 +125,14 @@ async fn saved(
 ) -> Api<Json<Vec<Value>>> {
     let ws = scope(&app, &headers, org, w).await?;
     Ok(Json(ws.marks(None, q.before).await.map_err(status)?))
+}
+async fn thread(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((org, w, c, t)): Path<(Uuid, Uuid, Uuid, Uuid)>,
+) -> Api<Json<Value>> {
+    let ws = scope(&app, &headers, org, w).await?;
+    Ok(Json(ws.thread(c, t).await.map_err(status)?))
 }
 async fn watch(
     State(app): State<App>,

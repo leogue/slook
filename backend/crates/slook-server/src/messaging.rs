@@ -200,6 +200,8 @@ struct NewMessage {
     reference: Option<Reference>,
     #[serde(default)]
     mentions: Vec<Uuid>,
+    #[serde(default)]
+    mention_channel: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -246,6 +248,7 @@ async fn send(
                         forward: matches!(r.kind, ReferenceKind::Forward),
                     }),
                 mentions: body.mentions,
+                mention_channel: body.mention_channel,
             },
         )
         .await

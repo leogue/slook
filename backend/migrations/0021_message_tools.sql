@@ -78,15 +78,16 @@ CREATE POLICY own_edits ON slook.edit_history AS RESTRICTIVE FOR SELECT TO slook
     EXISTS(SELECT FROM slook.message m JOIN slook.participant p ON (p.org_id,p.conversation_id,p.principal_id)=(m.org_id,m.conversation_id,m.author_id)
         WHERE (m.org_id,m.id)=(edit_history.org_id,edit_history.message_id)));
 
+ALTER TABLE slook.message ADD COLUMN mention_channel boolean NOT NULL DEFAULT false;
 ALTER TABLE slook.inbox DROP CONSTRAINT inbox_reason_check,
-    ADD CONSTRAINT inbox_reason_check CHECK(reason IN ('direct','reply','mention','thread'));
+    ADD CONSTRAINT inbox_reason_check CHECK(reason IN ('direct','reply','mention','thread','channel'));
 ALTER TABLE slook.change_log DROP CONSTRAINT change_log_kind_check,
     ADD CONSTRAINT change_log_kind_check CHECK(kind IN ('created','edited','deleted','reactions','attachment','pin'));
 
 -- slook.publish serializes the destination and checks the idempotency receipt.
 -- Only a newly allocated message may acquire references and notifications.
 CREATE FUNCTION slook.publish_enriched(o uuid,w uuid,c uuid,t uuid,new_thread boolean,mid uuid,
-    client_key uuid,fingerprint bytea,content text,mode text,src uuid,src_version bigint,targets uuid[]) RETURNS uuid
+    client_key uuid,fingerprint bytea,content text,mode text,src uuid,src_version bigint,targets uuid[],broadcast boolean) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE result uuid; actor uuid; origin uuid; replay boolean;
 BEGIN
@@ -102,10 +103,21 @@ BEGIN
         IF NOT FOUND THEN RAISE insufficient_privilege; END IF;
         INSERT INTO slook.message_reference VALUES(o,c,mid,origin,src,src_version,mode);
     END IF;
+    IF broadcast THEN
+        PERFORM FROM slook.conversation WHERE org_id=o AND id=c AND creator_id=actor AND kind IN ('public_channel','private_channel');
+        IF NOT FOUND THEN RAISE insufficient_privilege; END IF;
+        IF (SELECT count(*) FROM (SELECT FROM slook.participant WHERE org_id=o AND conversation_id=c LIMIT 101) members)>100 THEN RAISE check_violation; END IF;
+        UPDATE slook.message SET mention_channel=true WHERE org_id=o AND id=mid;
+        INSERT INTO slook.inbox SELECT o,c,p.principal_id,mid,'channel' FROM slook.participant p
+            JOIN slook.principal u ON (u.org_id,u.id)=(p.org_id,p.principal_id) JOIN identity.account a ON a.id=u.account_id
+            WHERE p.org_id=o AND p.conversation_id=c AND p.principal_id<>actor AND NOT p.muted
+            AND u.kind='human' AND u.state='active' AND a.state='active' ON CONFLICT DO NOTHING;
+    END IF;
     IF cardinality(targets)>20 THEN RAISE check_violation; END IF;
     INSERT INTO slook.mention SELECT o,c,mid,p.principal_id FROM slook.participant p
         JOIN slook.principal u ON (u.org_id,u.id)=(p.org_id,p.principal_id)
-        WHERE p.org_id=o AND p.conversation_id=c AND p.principal_id=ANY(targets) AND u.kind='human' AND u.state='active';
+        JOIN identity.account a ON a.id=u.account_id
+        WHERE p.org_id=o AND p.conversation_id=c AND p.principal_id=ANY(targets) AND u.kind='human' AND u.state='active' AND a.state='active';
     IF (SELECT count(*) FROM slook.mention WHERE org_id=o AND message_id=mid)<>cardinality(targets) THEN RAISE insufficient_privilege; END IF;
     INSERT INTO slook.inbox SELECT o,c,p.principal_id,mid,'mention' FROM slook.participant p
         WHERE p.org_id=o AND p.conversation_id=c AND p.principal_id=ANY(targets) AND p.principal_id<>actor AND NOT p.muted
@@ -175,6 +187,7 @@ BEGIN
     IF NOT FOUND THEN RAISE insufficient_privilege; END IF;
     INSERT INTO slook.thread_watch VALUES(o,c,t,actor,enabled)
         ON CONFLICT(org_id,principal_id,thread_id,conversation_id) DO UPDATE SET following=enabled;
+    IF enabled AND (SELECT count(*) FROM slook.thread_watch WHERE org_id=o AND conversation_id=c AND thread_id=t AND following)>256 THEN RAISE check_violation; END IF;
 END $$;
 CREATE FUNCTION slook.write_draft(o uuid,w uuid,c uuid,t uuid,expected uuid,content text) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -222,6 +235,7 @@ SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
     SELECT jsonb_build_object(
         'reference',(SELECT jsonb_build_object('kind',kind,'channel_id',source_channel,'message_id',source_id,'version',source_version)
             FROM slook.message_reference WHERE org_id=o AND conversation_id=c AND message_id=mid),
+        'mention_channel',EXISTS(SELECT FROM slook.message WHERE org_id=o AND conversation_id=c AND id=mid AND body IS NOT NULL AND mention_channel),
         'mentions',ARRAY(SELECT principal_id FROM slook.mention WHERE org_id=o AND conversation_id=c AND message_id=mid ORDER BY principal_id),
         'pinned',EXISTS(SELECT FROM slook.pin WHERE org_id=o AND conversation_id=c AND message_id=mid),
         'saved',EXISTS(SELECT FROM slook.bookmark WHERE org_id=o AND conversation_id=c AND message_id=mid));

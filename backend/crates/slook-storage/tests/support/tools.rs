@@ -19,6 +19,7 @@ pub(super) async fn exercise(alice: &Workspace<'_>, bob: &Workspace<'_>, other: 
             forward,
         }),
         mentions: vec![key(10)],
+        mention_channel: false,
     };
     assert_eq!(
         bob.publish(public, key(202), None, "no".into(), extras(true))
@@ -37,6 +38,30 @@ pub(super) async fn exercise(alice: &Workspace<'_>, bob: &Workspace<'_>, other: 
             .await
             .unwrap()
             .is_empty()
+    );
+    let broadcast = || Extras {
+        mention_channel: true,
+        ..Extras::default()
+    };
+    assert_eq!(
+        bob.publish(public, key(207), None, "everyone".into(), broadcast())
+            .await,
+        Err(Error::Invisible)
+    );
+    let notice = alice
+        .publish(public, key(207), None, "everyone".into(), broadcast())
+        .await
+        .unwrap();
+    assert!(
+        bob.inbox(None)
+            .await
+            .unwrap()
+            .iter()
+            .any(|r| r["message_id"] == notice.to_string() && r["reason"] == "channel")
+    );
+    assert_eq!(
+        alice.post(public, key(207), None, "everyone".into()).await,
+        Err(Error::Conflict)
     );
     let link = alice
         .publish(public, key(202), None, "see also".into(), extras(true))
@@ -57,7 +82,7 @@ pub(super) async fn exercise(alice: &Workspace<'_>, bob: &Workspace<'_>, other: 
         "forward"
     );
     assert!(bob.message(public, link).await.unwrap()["reference"].is_null());
-    assert!(bob.changes(public, 0).await.unwrap()[0]["reference"].is_null());
+    assert!(bob.changes(public, 0).await.unwrap()[1]["reference"].is_null());
     assert!(
         bob.inbox(None)
             .await
@@ -67,7 +92,7 @@ pub(super) async fn exercise(alice: &Workspace<'_>, bob: &Workspace<'_>, other: 
     );
     alice.channel_member(private, key(10), true).await.unwrap();
     assert_eq!(
-        bob.messages(public, 0, None, None).await.unwrap()[0]["reference"]["message_id"],
+        bob.messages(public, 0, None, None).await.unwrap()[1]["reference"]["message_id"],
         source.to_string()
     );
     let quoted = alice
@@ -111,6 +136,11 @@ pub(super) async fn exercise(alice: &Workspace<'_>, bob: &Workspace<'_>, other: 
             .any(|r| r["message_id"] == reply.to_string() && r["reason"] == "thread")
     );
     bob.watch(private, thread, false).await.unwrap();
+    let summary = bob.thread(private, thread).await.unwrap();
+    assert_eq!(summary["root_id"], source.to_string());
+    assert_eq!(summary["reply_count"], 1);
+    assert_eq!(summary["unread_replies"], 1);
+    assert_eq!(summary["following"], false);
     let silent = alice
         .post(private, key(205), Some(thread), "silent".into())
         .await
@@ -162,6 +192,7 @@ pub(super) async fn exercise(alice: &Workspace<'_>, bob: &Workspace<'_>, other: 
     assert!(alice.edits(private, own, None).await.unwrap().is_empty());
     alice.channel_member(private, key(10), false).await.unwrap();
     for denied in [bob, other] {
+        assert_eq!(denied.thread(private, thread).await, Err(Error::Invisible));
         assert_eq!(denied.message(private, source).await, Err(Error::Invisible));
         assert!(
             denied

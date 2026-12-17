@@ -370,7 +370,7 @@ impl<'a> Workspace<'a> {
             })?;
         hash.update(post.text().as_bytes());
         let id = sqlx::query_scalar(
-            "SELECT slook.publish_enriched($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+            "SELECT slook.publish_enriched($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
         )
         .bind(self.org())
         .bind(self.id())
@@ -385,6 +385,7 @@ impl<'a> Workspace<'a> {
         .bind(extras.reference.map(|r| r.message))
         .bind(extras.reference.map(|r| r.version))
         .bind(extras.mentions)
+        .bind(extras.mention_channel)
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;

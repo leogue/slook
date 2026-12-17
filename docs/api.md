@@ -49,6 +49,49 @@ Préfixe : `/v1/organizations/{org}/workspaces/{workspace}/channels`. Les identi
 
 Chaque écriture de message ajoute un changement et une référence dans l’outbox dans la même transaction. Aucun worker de livraison ni historique des anciens textes à ce stade. Le filtre `q` de l’historique est lexical (`simple`). Les canaux privés ne sont visibles que des participants, y compris pour un administrateur. Voir [migration 4](../backend/migrations/0004_messaging.sql).
 
+## Outils de messagerie
+
+Les chemins suivants sont relatifs à `/v1/organizations/{org}/workspaces/{workspace}`. Les directs utilisent les mêmes routes que les canaux, avec leur identifiant de conversation.
+
+### Lien permanent, citation et transfert
+
+`GET /channels/{channel}/messages/{message}` est l’adresse API stable du message. Elle renvoie son état courant, ou `404` après suppression ou perte des droits. Ce n’est ni une URL publique ni une autorisation de lecture. Le lien d’interface reste à raccorder côté client.
+
+Pour citer ou transférer, publier dans la **destination** avec `POST /channels/{channel}/messages` et une nouvelle `Idempotency-Key`. Exemple :
+
+```json
+{
+  "text": "À examiner lors de la prochaine réunion",
+  "reference": {"kind": "forward", "message_id": "01940000-0000-7000-8000-000000000001", "version": 2},
+  "mentions": ["01940000-0000-7000-8000-000000000002"]
+}
+```
+
+- `quote` reste dans la conversation d’origine. `forward` peut viser une autre conversation du même espace. `thread_id` reste facultatif et désigne toujours le fil de destination. Le commentaire `text` est obligatoire et visible dans la destination.
+- Aucun corps de message, fichier ou droit d’accès n’est copié. `reference` est `null` si le lecteur ne peut pas consulter la source ou si elle a changé de version. Sinon, le client reçoit `kind`, `channel_id`, `message_id` et `version`. Relire l’original avant affichage et vérifier la version ; ne pas conserver d’aperçu dans la destination. Un changement de la source ne crée pas d’événement dans la destination.
+- `mentions` : au plus 20 identifiants locaux distincts de participants humains actifs. `mention_channel: true` cible les participants du canal, uniquement pour son créateur et jusqu’à 100 participants. Directs exclus de cette diffusion. De simples chaînes `@nom`, `@channel` ou `@here` n’envoient rien. Les mentions sont fixées à la création, pas réémises lors d’un rejeu ou d’une correction.
+
+### Lecture, fils et classement
+
+`M` désigne `/channels/{channel}/messages/{message}`. Les écritures ci-dessous demandent une participation active. Les `PUT` et `DELETE` sans corps sont idempotents et renvoient `204`.
+
+| Route | Contrat |
+| --- | --- |
+| `GET M/reactions/{emoji}?after={principal}` | Jusqu’à 100 auteurs de cette réaction, `principal_id` et `self`, curseur exclusif facultatif. |
+| `GET M/edits?before={version}` | 25 versions remplacées au maximum, ordre décroissant. Auteur participant uniquement, depuis la migration 21. Supprimer le message efface ces versions. |
+| `PUT` / `DELETE M/pin` | Épingler ou désépingler pour la conversation (100 maximum). Changement `pin` dans `/changes`. |
+| `PUT` / `DELETE M/save` | Enregistrement personnel, sans événement partagé. |
+| `GET /channels/{channel}/pins` / `GET /saved` | Épingles de la conversation ou messages enregistrés dans l’espace, 50 résultats, `?before={id}` exclusif décroissant. |
+| `GET /channels/{channel}/threads/{thread}` | Racine, indicateur de suppression, nombre de réponses visibles et non lues, dernière date de réponse et suivi explicite. Pour le contenu : `GET /channels/{channel}/messages?thread_id=…`. |
+| `PUT` / `DELETE /channels/{channel}/threads/{thread}/follow` | Suivre ou ne plus suivre les nouvelles réponses (256 suivis actifs par fil). Se désabonner coupe aussi les notifications automatiques de réponse à sa racine, pas les directs ni les mentions. |
+| `GET /following` | Fils explicitement suivis avec dernier message visible, 50 résultats, `?before={message_id}` exclusif décroissant. |
+
+L’historique, les changements et le message individuel incluent `pinned`, `saved`, `reference`, `mentions` et `mention_channel`. Les états privés ne sont pas diffusés par WebSocket. La perte de participation supprime brouillons, suivis et enregistrements associés, même si le canal reste publiquement lisible dans l’espace.
+
+### Brouillons privés
+
+`/channels/{channel}/draft` réserve un brouillon par participant et par conversation, plus un par fil avec `?thread_id={thread}`. `GET` retourne `text`, `revision` et `updated_at` ou `404`. Créer avec `PUT {"text":"…"}` (1 à 16 384 octets UTF-8), puis mettre à jour avec `PUT {"text":"…","revision":"…"}`. Chaque succès renvoie une nouvelle `revision` opaque. Pour effacer après envoi, `DELETE` avec `If-Match: "{revision}"`. Un onglet en retard reçoit `412` : relire avant de proposer une résolution, sans écrasement automatique. Un brouillon n’est jamais envoyé implicitement.
+
 ## Recherche dans l’espace
 
 `POST /v1/organizations/{org}/workspaces/{workspace}/search` reçoit `{"q":"incident réseau"}` et les filtres facultatifs `channel_id`, `author_id`, `thread_id`. Retour : au plus 50 messages courants accessibles avec leur texte et leurs identifiants. Le corps évite d’inscrire la question dans l’URL. Ne pas journaliser les corps.
@@ -108,7 +151,7 @@ Pilote limité à un document par message dans PostgreSQL. Cette route ne passe 
 
 `GET /v1/organizations/{org}/workspaces/{workspace}/inbox` liste au plus 50 notifications non lues du compte courant, par `message_id` décroissant. Pour la page suivante, passer le dernier identifiant dans `?before={message_id}`. Recharger la première page pour les nouveautés. Les entrées contiennent `reason`, `channel_id`, `message_id`, `thread_id`, `seq` et `created_at`, jamais une copie du texte.
 
-Un nouveau direct (`direct`) ou une réponse au message racine de l’utilisateur (`reply`) déclenche la notification. Pas de notification pour ses propres messages, les réactions, les modifications ou l’import. La sourdine masque les entrées existantes et empêche la création de nouvelles entrées. Le curseur de lecture les acquitte. La suppression du message ou le retrait du participant supprime les références correspondantes. Aucun push externe.
+Un nouveau direct (`direct`), une réponse au message racine de l’utilisateur (`reply`), un fil suivi (`thread`), une mention explicite (`mention`) ou une diffusion au canal (`channel`) peut déclencher une notification. Une seule entrée par destinataire et par message ; la mention nominative est prioritaire. Pas de notification pour ses propres messages, les réactions, les modifications ou l’import. La sourdine masque les entrées existantes et empêche la création de nouvelles entrées. Le curseur de lecture les acquitte. La suppression du message ou le retrait du participant supprime les références correspondantes. Aucun push externe.
 
 ## Réactions et temps réel
 
