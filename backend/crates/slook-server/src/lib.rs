@@ -74,6 +74,7 @@ pub fn router_with_objects(
         .route("/v1/auth/logout", post(logout))
         .route("/v1/auth/logout-all", post(logout_all))
         .route("/v1/me", get(me))
+        .route("/v1/me/workspaces", get(my_workspaces))
         .route(
             "/v1/organizations/{org}/workspaces",
             messaging::workspaces(),
@@ -291,6 +292,14 @@ async fn account(app: &App, headers: &HeaderMap) -> Api<AccountId> {
 async fn me(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
     let id = Uuid::from(account(&app, &headers).await?);
     Ok(Json(json!({"account_id":id})))
+}
+async fn my_workspaces(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
+    let account = account(&app, &headers).await?;
+    Ok(every(
+        slook_storage::account_workspaces(&app.data, account)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+    ))
 }
 async fn active_sessions(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
     Ok(every(

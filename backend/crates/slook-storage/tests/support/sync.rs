@@ -130,19 +130,19 @@ async fn catch_up_preferences_and_presence() {
 
     // Newest messages first, without changing access rules.
     let newest = bob
-        .history(private, Position::Before(2), None, None)
+        .history(private, Position::Before(2), None, false, None)
         .await
         .unwrap();
     assert_eq!((newest.len(), &newest[0]["seq"]), (1, &json!(1)));
     assert!(
-        bob.history(private, Position::Before(1), None, None)
+        bob.history(private, Position::Before(1), None, false, None)
             .await
             .unwrap()
             .is_empty()
     );
     assert_eq!(
         other
-            .history(private, Position::Before(9), None, None)
+            .history(private, Position::Before(9), None, false, None)
             .await,
         Err(Error::Invisible)
     );
@@ -365,7 +365,8 @@ async fn catch_up_preferences_and_presence() {
     assert!(kinds(&lost, private).contains(&"channel".into()));
     assert!(bob.participates(&[private]).await.unwrap().is_empty());
     assert_eq!(
-        bob.history(private, Position::Before(9), None, None).await,
+        bob.history(private, Position::Before(9), None, false, None)
+            .await,
         Err(Error::Invisible)
     );
     assert_eq!(bob.may_type(private, None).await, Ok(false));

@@ -361,6 +361,51 @@
         }
       }
     },
+    "/v1/me/workspaces": {
+      "get": {
+        "operationId": "listMyWorkspaces",
+        "tags": [
+          "identité"
+        ],
+        "summary": "Espaces du compte, toutes organisations confondues",
+        "responses": {
+          "200": {
+            "description": "Succès.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AccountWorkspace"
+                      }
+                    },
+                    "next": {
+                      "type": "null"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        }
+      }
+    },
     "/v1/me/sessions": {
       "get": {
         "operationId": "listSessions",
@@ -5177,6 +5222,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "roots",
+            "in": "query",
+            "required": false,
+            "description": "`true` : seulement les premiers messages des fils, sans les réponses.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -8061,6 +8115,27 @@
       }
     },
     "schemas": {
+      "AccountWorkspace": {
+        "type": "object",
+        "properties": {
+          "org_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id",
+          "id",
+          "name"
+        ]
+      },
       "CeremonyOptions": {
         "type": "object",
         "properties": {
@@ -8172,6 +8247,27 @@
           },
           "saved": {
             "type": "boolean"
+          },
+          "reacted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Réactions de la personne connectée."
+          },
+          "thread": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
@@ -8190,7 +8286,10 @@
           "mentions",
           "mention_channel",
           "pinned",
-          "saved"
+          "saved",
+          "reacted",
+          "thread",
+          "created_at"
         ]
       },
       "Channel": {
@@ -9045,6 +9144,23 @@
           },
           "saved": {
             "type": "boolean"
+          },
+          "reacted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Réactions de la personne connectée."
+          },
+          "thread": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9062,7 +9178,9 @@
           "mentions",
           "mention_channel",
           "pinned",
-          "saved"
+          "saved",
+          "reacted",
+          "thread"
         ]
       },
       "MessageDetail": {
@@ -9152,6 +9270,23 @@
           "channel_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "reacted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Réactions de la personne connectée."
+          },
+          "thread": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9170,7 +9305,9 @@
           "mention_channel",
           "pinned",
           "saved",
-          "channel_id"
+          "channel_id",
+          "reacted",
+          "thread"
         ]
       },
       "Mission": {
@@ -9941,6 +10078,36 @@
           "last_reply_at",
           "following",
           "unread_replies"
+        ]
+      },
+      "ThreadSummary": {
+        "type": "object",
+        "description": "Présent sur le premier message d’un fil, réponses ou non. `null` sur une réponse.",
+        "properties": {
+          "reply_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_reply_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "author_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Trois derniers auteurs distincts au maximum."
+          }
+        },
+        "required": [
+          "reply_count",
+          "last_reply_at",
+          "author_ids"
         ]
       },
       "Version": {

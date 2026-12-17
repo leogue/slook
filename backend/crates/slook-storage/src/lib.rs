@@ -37,6 +37,37 @@ async fn begin_organization(
     Ok(tx)
 }
 
+/// Every workspace this account can open, whatever the organization. The link table
+/// only says where to look: each organization answers under its own context.
+pub async fn account_workspaces(
+    pool: &PgPool,
+    account: AccountId,
+) -> Result<Vec<serde_json::Value>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT set_config('slook.account_id',$1::uuid::text,true)")
+        .bind(Uuid::from(account))
+        .execute(&mut *tx)
+        .await?;
+    let orgs: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT org_id FROM identity.account_organization WHERE account_id=$1 ORDER BY org_id LIMIT 50",
+    )
+    .bind(Uuid::from(account))
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let mut found = Vec::new();
+    for id in orgs {
+        let Ok(org) = OrganizationId::try_from(id) else {
+            continue;
+        };
+        for mut workspace in workspaces(pool, account, org).await? {
+            workspace["org_id"] = id.to_string().into();
+            found.push(workspace);
+        }
+    }
+    Ok(found)
+}
+
 pub async fn workspaces(
     pool: &PgPool,
     account: AccountId,
