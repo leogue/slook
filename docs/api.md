@@ -53,7 +53,12 @@ Chaque écriture de message ajoute un changement et une référence dans l’out
 
 `POST /v1/organizations/{org}/workspaces/{workspace}/search` reçoit `{"q":"incident réseau"}` et les filtres facultatifs `channel_id`, `author_id`, `thread_id`. Retour : au plus 50 messages courants accessibles avec leur texte et leurs identifiants. Le corps évite d’inscrire la question dans l’URL. Ne pas journaliser les corps.
 
-La branche vectorielle expérimentale accepte aussi `semantic: {model, vector}` : identifiant de révision et tableau de 384 nombres finis entre −1 et 1, non nul. Sans ce champ ou sans projection compatible, seule la recherche lexicale contribue. Aucun modèle n’est installé par défaut. Voir [recherche](search.md).
+Pour la [recherche multimodale locale](search.md), envoyer `{"q":"graphique de ventes","clipstral":true}`. L’API encode la question et fusionne les résultats lexicaux, textuels et visuels. Si l’encodeur est absent, occupé ou hors délai, la recherche reste lexicale. Autre possibilité, exclusive de `clipstral:true` : `semantic: {model, vector}` avec une génération de 384 dimensions ou `clipstral-<révision>` et un vecteur unitaire de 1 024 dimensions. Aucun modèle n’est installé par défaut.
+
+Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/index`, seul l’auteur participant récemment authentifié peut demander :
+
+- `PUT {"version":1}` pour indexer le texte ; `PUT {"version":1,"file_id":"…"}` pour une image PNG ou JPEG S3 du même message. Réponse `204`, `412` si la version fournie est périmée avant le calcul, `503` si l’encodeur est indisponible. Les directs et les auteurs historiques sont exclus.
+- `DELETE` pour retirer les deux projections Clipstral, y compris si l’encodeur est arrêté. Les fichiers d’origine et la recherche lexicale restent intacts.
 
 ## Lecture et sourdine
 

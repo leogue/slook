@@ -1,0 +1,23 @@
+# Synthetic vectors only. This overlay is exclusive to the disposable browser test.
+services:
+  api:
+    environment:
+      SLOOK_CLIPSTRAL_REVISION: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+    depends_on:
+      clipstral:
+        condition: service_started
+    networks: [default, inference]
+  clipstral:
+    image: python:3.13-slim
+    environment:
+      SLOOK_CLIPSTRAL_REVISION: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+    volumes:
+      - ./infra/clipstral/server.py:/test/server.py:ro
+    working_dir: /test
+    command: ["python", "-B", "-c", "from server import serve; serve(lambda path, data: [0.03125] * 1024)"]
+    networks: [inference]
+    read_only: true
+    user: '10002:10002'
+networks:
+  inference:
+    internal: true

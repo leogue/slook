@@ -158,6 +158,39 @@ async fn posts_replies_revisions_and_revocation() {
         other.file_metadata(private, private_post, blob).await,
         Err(Error::Invisible)
     );
+    let generation = "clipstral-0123456789abcdef0123456789abcdef01234567";
+    let embedding = [0.03125_f32; 1024];
+    let multimodal = Some((generation, embedding.as_slice()));
+    assert!(
+        other
+            .projection_source(private, private_post)
+            .await
+            .is_err()
+    );
+    assert!(bob.projection_source(private, private_post).await.is_err());
+    assert!(
+        bob.project(private, private_post, (1, 0), Some(blob), multimodal)
+            .await
+            .is_err()
+    );
+    alice
+        .project(private, private_post, (1, 0), Some(blob), multimodal)
+        .await
+        .unwrap();
+    assert_eq!(
+        bob.search("unrelated", None, None, None, multimodal)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        other
+            .search("unrelated", None, None, None, multimodal)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     let page = bob.export_page(private, 0, None).await.unwrap();
     assert_eq!(page[1]["attachment"]["text"], "draft");
     assert!(page[1].get("account_id").is_none());
@@ -194,6 +227,12 @@ async fn posts_replies_revisions_and_revocation() {
         bob.file_metadata(private, private_post, blob).await,
         Err(Error::Invisible)
     );
+    assert!(
+        bob.search("unrelated", None, None, None, multimodal)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     alice
         .finish_file(private, private_post, blob, true)
         .await
@@ -205,6 +244,13 @@ async fn posts_replies_revisions_and_revocation() {
             .is_err()
     );
     assert!(other.collect_files(None).await.unwrap().is_empty());
+    assert!(
+        alice
+            .search("unrelated", None, None, None, multimodal)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(alice.collect_files(None).await.unwrap(), vec![blob]);
     alice.collect_files(Some(blob)).await.unwrap();
     assert!(alice.collect_files(None).await.unwrap().is_empty());
@@ -228,11 +274,18 @@ async fn posts_replies_revisions_and_revocation() {
         other.messages(direct, 0, None, None).await,
         Err(Error::Invisible)
     );
-    alice
+    let dm = alice
         .post(direct, key(19), None, "DM".into())
         .await
         .unwrap();
     assert_eq!(bob.messages(direct, 0, None, None).await.unwrap().len(), 1);
+    assert!(alice.projection_source(direct, dm).await.is_err());
+    assert!(
+        alice
+            .project(direct, dm, (1, 0), None, multimodal)
+            .await
+            .is_err()
+    );
     let inbox = bob.inbox(None).await.unwrap();
     assert_eq!(inbox.len(), 1);
     assert_eq!(inbox[0]["reason"], "direct");
@@ -309,6 +362,34 @@ async fn posts_replies_revisions_and_revocation() {
             .unwrap()
             .len(),
         1
+    );
+    assert_eq!(alice.projection_source(public, root).await.unwrap().0, 1);
+    alice
+        .project(public, root, (1, 0), None, None)
+        .await
+        .unwrap();
+    assert!(
+        alice
+            .project(public, root, (1, 0), None, multimodal)
+            .await
+            .is_err()
+    );
+    alice
+        .project(public, root, (1, 1), None, multimodal)
+        .await
+        .unwrap();
+    assert_eq!(
+        bob.search("unrelated", None, None, None, multimodal)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        alice
+            .project(public, root, (1, 1), None, Some((generation, &[0.0; 1024])))
+            .await,
+        Err(Error::Invalid)
     );
     let history = bob.messages(public, 0, None, None).await.unwrap();
     assert_eq!(history.len(), 1);
@@ -395,6 +476,18 @@ async fn posts_replies_revisions_and_revocation() {
         "cancelled"
     );
     assert_eq!(alice.revise(public, root, 1, Some("Edited")).await, Ok(2));
+    assert!(
+        alice
+            .project(public, root, (1, 1), None, multimodal)
+            .await
+            .is_err()
+    );
+    assert!(
+        bob.search("unrelated", None, None, None, multimodal)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         bob.evidence(public, mission, Inspect).await.unwrap(),
         serde_json::json!({"state":"needs_review"})

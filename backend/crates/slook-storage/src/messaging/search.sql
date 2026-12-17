@@ -9,12 +9,17 @@ WITH eligible AS NOT MATERIALIZED (
     WHERE search_vector @@ plainto_tsquery('simple',$3)
     WINDOW ranked AS (ORDER BY ts_rank_cd(search_vector,plainto_tsquery('simple',$3)) DESC,id)
     ORDER BY rank LIMIT 50
+), distances AS (
+    SELECT m.id,e.value OPERATOR(public.<=>) $8::real[]::public.vector AS distance
+    FROM eligible m JOIN slook.embedding e ON (e.org_id,e.message_id,e.version)=(m.org_id,m.id,m.version)
+    WHERE e.model=$7 AND cardinality($8::real[])=384
+    UNION ALL
+    SELECT m.id,e.value OPERATOR(public.<=>) $8::real[]::public.vector AS distance
+    FROM eligible m JOIN slook.multimodal_embedding e ON (e.org_id,e.message_id,e.version)=(m.org_id,m.id,m.version)
+    WHERE e.model=$7 AND cardinality($8::real[])=1024
 ), semantic AS (
-    SELECT m.id,row_number() OVER ranked AS rank FROM eligible m JOIN slook.embedding e
-        ON (e.org_id,e.message_id,e.version)=(m.org_id,m.id,m.version)
-    WHERE e.model=$7 AND $8::real[] IS NOT NULL
-    WINDOW ranked AS (ORDER BY e.value OPERATOR(public.<=>) $8::real[]::public.vector(384),m.id)
-    ORDER BY rank LIMIT 50
+    SELECT id,row_number() OVER (ORDER BY min(distance),id) AS rank FROM distances
+    GROUP BY id ORDER BY rank LIMIT 50
 ), fused AS (
     SELECT id,sum(1.0/(60+rank)) AS score FROM (
         SELECT * FROM lexical UNION ALL SELECT * FROM semantic

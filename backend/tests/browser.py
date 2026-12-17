@@ -18,7 +18,8 @@ PROJECT = 'slook-browser-' + secrets.token_hex(8)
 
 def compose(*args, capture=False):
     return subprocess.run(
-        ['docker', 'compose', '-p', PROJECT, '-f', 'compose.dev.yaml', *args],
+        ['docker', 'compose', '-p', PROJECT, '-f', 'compose.dev.yaml',
+         '-f', 'backend/tests/compose.encoder.yaml', *args],
         cwd=ROOT, check=True, text=True, capture_output=capture,
     )
 
@@ -64,7 +65,7 @@ def run():
         args.append(synthetic_archive())
         page.evaluate(pathlib.Path(__file__).with_name('browser.js').read_text(), args)
         browser.close()
-        print('PASS: Chrome WebAuthn, messaging, search, WebSocket and logout')
+        print('PASS: Chrome WebAuthn, messaging, RustFS, synthetic embeddings, WebSocket and logout')
 
 
 if __name__ == '__main__':
