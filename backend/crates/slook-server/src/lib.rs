@@ -61,6 +61,9 @@ pub fn router(origin: &str, identity: PgPool, data: PgPool) -> Result<Router, sl
             "/v1/organizations/{org}/workspaces",
             messaging::workspaces(),
         )
+        .route("/v1/me/sessions", get(active_sessions))
+        .route("/v1/me/sessions/{id}", delete(revoke_session))
+        .route("/v1/me/security-events", get(security_events))
         .route("/v1/me/passkeys", get(keys))
         .route("/v1/me/passkeys/{id}", delete(revoke))
         .route(
@@ -271,6 +274,33 @@ async fn account(app: &App, headers: &HeaderMap) -> Api<AccountId> {
 async fn me(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
     let id = Uuid::from(account(&app, &headers).await?);
     Ok(Json(json!({"account_id":id})))
+}
+async fn active_sessions(State(app): State<App>, headers: HeaderMap) -> Api<Json<Vec<Value>>> {
+    Ok(Json(
+        app.identity
+            .active_sessions(&session(&headers)?)
+            .await
+            .map_err(status)?,
+    ))
+}
+async fn revoke_session(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Api<StatusCode> {
+    app.identity
+        .revoke_session(&session(&headers)?, id)
+        .await
+        .map_err(status)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn security_events(State(app): State<App>, headers: HeaderMap) -> Api<Json<Vec<Value>>> {
+    Ok(Json(
+        app.identity
+            .recent_events(&session(&headers)?)
+            .await
+            .map_err(status)?,
+    ))
 }
 async fn keys(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
     let ids = app
