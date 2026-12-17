@@ -6,6 +6,7 @@ mod members;
 mod missions;
 mod projections;
 use super::begin_scope;
+pub use projections::PdfPage;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use slook_domain::{

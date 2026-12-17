@@ -19,7 +19,7 @@ PROJECT = 'slook-browser-' + secrets.token_hex(8)
 def compose(*args, capture=False):
     return subprocess.run(
         ['docker', 'compose', '-p', PROJECT, '-f', 'compose.dev.yaml',
-         '-f', 'backend/tests/compose.encoder.yaml', *args],
+         '-f', 'backend/tests/compose.encoder.yaml', '-f', 'compose.pdf.yaml', *args],
         cwd=ROOT, check=True, text=True, capture_output=capture,
     )
 
@@ -32,6 +32,29 @@ def synthetic_archive():
         archive.writestr('demo/test.json', '[{"type":"message","user":"U1",'
                          '"ts":"1700000000.000001","text":"Synthetic history"}]')
     return base64.b64encode(data.getvalue()).decode('ascii')
+
+
+def synthetic_pdf():
+    # A vector-only first page, then searchable native text. No external files.
+    objects = [b'<< /Type /Catalog /Pages 2 0 R >>',
+               b'<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>']
+    for stream in (6, 7):
+        objects.append(b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] '
+                       b'/Resources << /Font << /F1 5 0 R >> >> /Contents %d 0 R >>' % stream)
+    objects.append(b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+    for data in (b'1 0 0 rg 50 50 100 100 re f', b'BT /F1 20 Tf 40 150 Td (OrbitQuartz) Tj ET'):
+        objects.append(b'<< /Length %d >>\nstream\n%s\nendstream' % (len(data), data))
+    pdf = bytearray(b'%PDF-1.4\n')
+    offsets = []
+    for i, obj in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf.extend(b'%d 0 obj\n%s\nendobj\n' % (i, obj))
+    start = len(pdf)
+    pdf.extend(b'xref\n0 8\n0000000000 65535 f \n')
+    for offset in offsets:
+        pdf.extend(b'%010d 00000 n \n' % offset)
+    pdf.extend(b'trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n%d\n' % start + b'%%EOF\n')
+    return base64.b64encode(pdf).decode('ascii')
 
 
 def run():
@@ -62,7 +85,7 @@ def run():
                          'run', '--locked', '-p', 'slook-server', '--', 'init',
                          '--allow-secret-stdout', capture=True)
         args = [line.split(': ')[-1] for line in result.stdout.strip().splitlines()[-3:]]
-        args.append(synthetic_archive())
+        args.extend([synthetic_archive(), synthetic_pdf()])
 
         # Interrupt only this disposable project's object service. The first
         # real PUT must fail; retry the identical request after recovery.
@@ -87,7 +110,7 @@ def run():
         browser.close()
         if not outage_observed:
             raise RuntimeError('Missing S3 interruption test')
-        print('PASS: Chrome WebAuthn, messaging, RustFS outage/recovery, synthetic embeddings, WebSocket and logout')
+        print('PASS: Chrome WebAuthn, messaging, RustFS outage/recovery, PDFium, synthetic embeddings, WebSocket and logout')
 
 
 if __name__ == '__main__':

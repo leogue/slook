@@ -10,7 +10,52 @@ pub(super) fn valid(model: &str, v: &[f32]) -> bool {
     }) && v.len() == 1024
         && (v.iter().map(|x| x * x).sum::<f32>() - 1.0).abs() < 0.001
 }
+pub struct PdfPage {
+    pub text: String,
+    pub visual: Vec<f32>,
+    pub textual: Option<Vec<f32>>,
+}
 impl Workspace<'_> {
+    pub async fn project_pdf(
+        &self,
+        c: Uuid,
+        m: Uuid,
+        (version, epoch): (i64, i64),
+        file: Uuid,
+        model: &str,
+        pages: &[PdfPage],
+    ) -> Result<()> {
+        if !(1..=8).contains(&pages.len())
+            || pages.iter().any(|p| {
+                p.text.len() > 16384
+                    || p.text.contains('\0')
+                    || p.text.is_empty() != p.textual.is_none()
+                    || !valid(model, &p.visual)
+                    || p.textual.as_ref().is_some_and(|v| !valid(model, v))
+            })
+        {
+            return Err(Error::Invalid);
+        }
+        let values: Vec<_> = pages
+            .iter()
+            .map(|p| serde_json::json!({"text":p.text,"visual":p.visual,"textual":p.textual}))
+            .collect();
+        let mut tx = self.transaction().await?;
+        sqlx::query("SELECT slook.project_pdf($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+            .bind(self.org())
+            .bind(self.id())
+            .bind(c)
+            .bind(m)
+            .bind(version)
+            .bind(epoch)
+            .bind(file)
+            .bind(model)
+            .bind(sqlx::types::Json(values))
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
     pub async fn similar(
         &self,
         channel: Uuid,

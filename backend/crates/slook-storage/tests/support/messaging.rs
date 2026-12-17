@@ -206,6 +206,57 @@ async fn posts_replies_revisions_and_revocation() {
     let generation = "clipstral-0123456789abcdef0123456789abcdef01234567";
     let embedding = [0.03125_f32; 1024];
     let multimodal = Some((generation, embedding.as_slice()));
+    use slook_storage::messaging::PdfPage;
+    let pdf = [
+        PdfPage {
+            text: String::new(),
+            visual: embedding.to_vec(),
+            textual: None,
+        },
+        PdfPage {
+            text: "syntheticpdf".into(),
+            visual: embedding.to_vec(),
+            textual: Some(embedding.to_vec()),
+        },
+    ];
+    for denied in [&other, &bob] {
+        assert!(
+            denied
+                .project_pdf(private, private_post, (1, 0), blob, generation, &pdf)
+                .await
+                .is_err()
+        );
+    }
+    alice
+        .project_pdf(private, private_post, (1, 0), blob, generation, &pdf)
+        .await
+        .unwrap();
+    let pages = bob
+        .search("syntheticpdf", None, None, None, multimodal)
+        .await
+        .unwrap();
+    assert_eq!(pages.len(), 1);
+    assert_eq!(pages[0]["page"], 2);
+    assert_eq!(pages[0]["file_id"], blob.to_string());
+    assert!(
+        other
+            .search("syntheticpdf", None, None, None, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        bob.search("syntheticpdf", Some(public), None, None, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        bob.search("unrelated", None, None, None, multimodal)
+            .await
+            .unwrap()[0]["page"],
+        1
+    );
     assert!(
         other
             .projection_source(private, private_post)
@@ -296,6 +347,33 @@ async fn posts_replies_revisions_and_revocation() {
         bob.similar(private, private_post, blob).await,
         Err(Error::Invisible)
     );
+    assert!(
+        bob.search("syntheticpdf", None, None, None, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    alice
+        .project(private, private_post, (1, 0), None, None)
+        .await
+        .unwrap();
+    assert!(
+        alice
+            .search("syntheticpdf", None, None, None, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        alice
+            .project_pdf(private, private_post, (1, 0), blob, generation, &pdf)
+            .await
+            .is_err()
+    );
+    alice
+        .project_pdf(private, private_post, (1, 1), blob, generation, &pdf)
+        .await
+        .unwrap();
     alice
         .finish_file(private, private_post, blob, true)
         .await
@@ -310,6 +388,13 @@ async fn posts_replies_revisions_and_revocation() {
     assert!(
         alice
             .search("unrelated", None, None, None, multimodal)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        alice
+            .search("syntheticpdf", None, None, None, None)
             .await
             .unwrap()
             .is_empty()

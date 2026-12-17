@@ -1,0 +1,24 @@
+services:
+  api:
+    environment:
+      SLOOK_PDF: 'true'
+    depends_on:
+      pdf:
+        condition: service_started
+    networks: [default, inference, rendering]
+  pdf:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.pdf
+    networks: [rendering]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    pids_limit: 16
+    mem_limit: 512m
+    cpus: 1.0
+    ulimits:
+      core: 0
+networks:
+  rendering:
+    internal: true

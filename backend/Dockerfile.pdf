@@ -1,0 +1,17 @@
+FROM rust:1.99.1-bookworm AS build
+WORKDIR /workspace
+COPY Cargo.* ./
+COPY crates/ crates/
+RUN cargo build --locked -p slook-pdf --profile dev --config profile.dev.debug=0
+
+# Only the native library and its notices are used from the wheel.
+FROM python:3.13-slim AS library
+RUN pip install --only-binary=:all: --no-cache-dir --no-deps pypdfium2==5.15.2 --target /wheel
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-liberation libstdc++6 && rm -rf /var/lib/apt/lists/*
+COPY --from=library /wheel/pypdfium2_raw/ /opt/
+COPY --from=library /wheel/pypdfium2-5.15.2.dist-info/ /opt/notices/
+COPY --from=build /workspace/target/debug/slook-pdf /opt/slook-pdf
+USER 10003:10003
+ENTRYPOINT ["/opt/slook-pdf"]

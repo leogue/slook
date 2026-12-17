@@ -1,0 +1,8 @@
+**
+!Cargo.toml
+!Cargo.lock
+!crates/
+!crates/*/Cargo.toml
+!crates/*/src/lib.rs
+!crates/*/src/main.rs
+!crates/slook-pdf/src/**
