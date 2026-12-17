@@ -97,6 +97,7 @@ async fn run() -> Result<()> {
                 identity,
                 data,
                 objects,
+                slook_server::clipstral::Encoder::configured()?,
             )
             .map_err(|_| "invalid HTTPS origin")?;
             let address = env::var("SLOOK_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());

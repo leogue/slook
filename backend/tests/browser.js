@@ -120,7 +120,7 @@ async ([org, workspace, code, archive]) => {
     await request('GET', documentPath, undefined, 404);
     check((await request('GET', base + '/inbox')).length === 0, 'no self notifications');
     const filePath = `${messages}/${reply.id}/file`;
-    const binary = new Uint8Array([0, 1, 255, 0, 42]);
+    const binary = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), c => c.charCodeAt(0));
     const putFile = body => fetch(filePath, { method: 'PUT', body,
         headers: { 'Content-Type': 'application/octet-stream' } });
     const stored = await putFile(binary);
@@ -132,8 +132,17 @@ async ([org, workspace, code, archive]) => {
     const downloaded = await fetch(blobPath);
     check(downloaded.ok && downloaded.headers.get('Content-Disposition').startsWith('attachment;'), 'S3 download');
     check(new Uint8Array(await downloaded.arrayBuffer()).toString() === binary.toString(), 'S3 binary bytes');
+    const indexPath = `${messages}/${reply.id}/index`;
+    const semanticSearch = () => request('POST', base + '/search', { q: 'unrelated', clipstral: true });
+    await request('PUT', indexPath, { version: 1, file_id: fileId }, 204);
+    check((await semanticSearch())[0].id === reply.id, 'image retrieval with synthetic encoder');
     await request('DELETE', blobPath, undefined, 204);
     await request('GET', blobPath, undefined, 404);
+    check((await semanticSearch()).length === 0, 'removed image no longer indexed');
+    await request('PUT', indexPath, { version: 1 }, 204);
+    check((await semanticSearch())[0].id === reply.id, 'text retrieval with synthetic encoder');
+    await request('DELETE', indexPath, undefined, 204);
+    check((await semanticSearch()).length === 0, 'removed projection');
     const keys = await request('GET', '/v1/me/passkeys');
     await request('DELETE', '/v1/me/passkeys/' + keys.ids[0], undefined, 409);
     await auth('logout', {}, 204);

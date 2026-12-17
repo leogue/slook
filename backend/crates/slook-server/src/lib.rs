@@ -1,4 +1,5 @@
 //! Same-origin HTTP adapter. TLS must terminate at the trusted ingress.
+pub mod clipstral;
 mod flows;
 mod live;
 mod messaging;
@@ -35,10 +36,11 @@ struct App {
     flows: Flows,
     live: live::Hub,
     objects: Option<Arc<objects::Objects>>,
+    encoder: Option<Arc<clipstral::Encoder>>,
 }
 
 pub fn router(origin: &str, identity: PgPool, data: PgPool) -> Result<Router, slook_auth::Error> {
-    router_with_objects(origin, identity, data, None)
+    router_with_objects(origin, identity, data, None, None)
 }
 
 pub fn router_with_objects(
@@ -46,6 +48,7 @@ pub fn router_with_objects(
     identity: PgPool,
     data: PgPool,
     objects: Option<objects::Objects>,
+    encoder: Option<clipstral::Encoder>,
 ) -> Result<Router, slook_auth::Error> {
     let verifier = PasskeyVerifier::new(origin)?;
     let app = App {
@@ -55,6 +58,7 @@ pub fn router_with_objects(
         flows: Flows::default(),
         live: live::Hub::new(),
         objects: objects.map(Arc::new),
+        encoder: encoder.map(Arc::new),
     };
     Ok(Router::new()
         .route(

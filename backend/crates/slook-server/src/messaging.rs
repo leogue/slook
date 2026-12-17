@@ -8,6 +8,7 @@ use slook_storage::messaging::{Error, Workspace};
 mod attachments;
 mod files;
 mod imports;
+mod index;
 mod members;
 mod missions;
 pub(super) use members::workspaces;
@@ -17,6 +18,7 @@ pub(super) fn routes() -> Router<App> {
         .merge(attachments::routes())
         .merge(files::routes())
         .merge(imports::routes())
+        .merge(index::routes())
         .merge(members::routes())
         .merge(missions::routes())
         .route("/search", post(search))
@@ -233,6 +235,8 @@ struct Search {
     author_id: Option<Uuid>,
     thread_id: Option<Uuid>,
     semantic: Option<Semantic>,
+    #[serde(default)]
+    clipstral: bool,
 }
 async fn search(
     State(app): State<App>,
@@ -240,9 +244,33 @@ async fn search(
     Path((org, ws)): Path<(Uuid, Uuid)>,
     Json(body): Json<Search>,
 ) -> Api<Json<Vec<Value>>> {
-    let target = scope(&app, &headers, org, ws).await?;
-    let semantic = body
-        .semantic
+    let mut target = scope(&app, &headers, org, ws).await?;
+    let mut embedding = body.semantic;
+    if body.clipstral {
+        if embedding.is_some()
+            || body.q.trim().is_empty()
+            || body.q.len() > 256
+            || body.q.contains('\0')
+        {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        if let Some(encoder) = &app.encoder {
+            target.check_access().await.map_err(status)?;
+            if let Ok(Some(vector)) = tokio::time::timeout(
+                std::time::Duration::from_secs(3),
+                encoder.encode(body.q.as_bytes().to_vec(), false),
+            )
+            .await
+            {
+                embedding = Some(Semantic {
+                    model: encoder.model.clone(),
+                    vector,
+                });
+            }
+            target = scope(&app, &headers, org, ws).await?;
+        }
+    }
+    let semantic = embedding
         .as_ref()
         .map(|s| (s.model.as_str(), s.vector.as_slice()));
     Ok(Json(

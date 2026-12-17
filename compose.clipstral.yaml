@@ -1,0 +1,27 @@
+# Optional overlay. Use only a reviewed, self-contained local model snapshot.
+services:
+  api:
+    environment:
+      SLOOK_CLIPSTRAL_REVISION: ${SLOOK_CLIPSTRAL_REVISION:?Set the reviewed checkpoint commit SHA}
+    networks: [default, inference]
+  clipstral:
+    build: ./infra/clipstral
+    environment:
+      SLOOK_CLIPSTRAL_REVISION: ${SLOOK_CLIPSTRAL_REVISION:?Set the reviewed checkpoint commit SHA}
+    volumes:
+      - type: bind
+        source: ${SLOOK_CLIPSTRAL_PATH:?Set the reviewed checkpoint directory}
+        target: /model
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [inference]
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 10g
+    pids_limit: 128
+networks:
+  inference:
+    internal: true

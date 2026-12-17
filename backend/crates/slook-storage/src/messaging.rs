@@ -4,6 +4,7 @@ pub mod files;
 mod imports;
 mod members;
 mod missions;
+mod projections;
 use super::begin_scope;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -82,6 +83,13 @@ impl<'a> Workspace<'a> {
         Ok(read)
     }
 
+    pub async fn check_access(&self) -> Result<()> {
+        super::workspace_name(self.pool, self.account, self.key)
+            .await?
+            .ok_or(Error::Invisible)?;
+        Ok(())
+    }
+
     pub async fn search(
         &self,
         query: &str,
@@ -99,7 +107,11 @@ impl<'a> Workspace<'a> {
                 || !model
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-                || vector.len() != 384
+                || if model.starts_with("clipstral-") {
+                    !projections::valid(model, vector)
+                } else {
+                    vector.len() != 384
+                }
                 || !vector.iter().all(|x| x.is_finite() && x.abs() <= 1.0)
                 || !vector.iter().any(|x| x.abs() > 1e-10))
         {
