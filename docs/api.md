@@ -85,6 +85,7 @@ Le [Compose de développement](../compose.dev.yaml) démarre [RustFS](https://do
 Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file` :
 
 - `PUT` avec `Content-Type: application/octet-stream` et les octets bruts (1 octet à 8 Mio). Un fichier par message, auteur participant uniquement. Répéter le même contenu restitue `id` ; un contenu différent ou un dépôt en cours renvoie `409`.
+- Après le dépôt S3, l’API relit l’objet et vérifie sa taille et son empreinte avant de le rendre visible. Un échec de transport ou d’intégrité renvoie `503`. Si la réservation a pu être abandonnée, une nouvelle tentative est immédiatement possible avec une autre clé objet. En cas d’arrêt brutal, prévoir jusqu’à dix minutes avant expiration de la réservation.
 - `GET /{file}` vérifie les accès avant et après lecture et contrôle la taille et SHA-256. Téléchargement forcé sous `download.bin`, sans nom fourni par le client ni URL signée exposée. `DELETE /{file}` retire le fichier de son propre message. Supprimer le message retire aussi le fichier.
 - `file` dans l’historique, la synchronisation et l’export contient `id`, `bytes` et `sha256` ou `null`. L’export JSONL ne contient pas les octets S3. Les documents texte en base restent indépendants.
 
