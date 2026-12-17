@@ -45,7 +45,7 @@ async fn message_tools() {
     let alice = Workspace::new(&app, HUMAN.try_into().unwrap(), workspace(A));
     let bob = Workspace::new(&app2, OTHER.try_into().unwrap(), workspace(A));
     let other = Workspace::new(&app, HUMAN.try_into().unwrap(), workspace(B));
-    Box::pin(tools::exercise(&alice, &bob, &other)).await;
+    Box::pin(tools::exercise(&app, &alice, &bob, &other)).await;
 }
 
 #[tokio::test]
