@@ -22,6 +22,10 @@ async ([org, workspace, code, archive]) => {
     await auth('login/finish', credential.toJSON(), 204);
     await auth('login/finish', credential.toJSON(), 401);
     await request('GET', '/v1/me');
+    const sessions = await request('GET', '/v1/me/sessions');
+    check(sessions.length === 1 && sessions[0].current && !('digest' in sessions[0]), 'session list');
+    const events = await request('GET', '/v1/me/security-events');
+    check(events[0].kind === 'login', 'security events');
     const base = `/v1/organizations/${org}/workspaces/${workspace}`;
     await request('GET', base);
     const spaces = `/v1/organizations/${org}/workspaces`;

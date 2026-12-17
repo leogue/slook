@@ -1,27 +1,50 @@
 use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions};
-use std::{env, path::PathBuf, process::ExitCode};
+use std::{env, io::IsTerminal, path::PathBuf, process::ExitCode, time::Duration};
 
 type Result<T> = std::result::Result<T, &'static str>;
 fn setting(name: &str) -> Result<String> {
     env::var(name).map_err(|_| "missing configuration; see docs/api.md")
 }
 
-async fn pool(setting_name: &str, role: &str) -> Result<PgPool> {
-    let connections = PgPoolOptions::new()
+async fn pool(setting_name: &str, role: &'static str) -> Result<PgPool> {
+    PgPoolOptions::new()
         .max_connections(8)
+        .acquire_timeout(Duration::from_secs(8))
+        .after_connect(move |conn,_|Box::pin(async move {
+            // Validate every physical connection, including replacements after startup.
+            let safe=sqlx::query_scalar::<_,bool>("SELECT current_user::text=$1 AND session_user=current_user
+                AND NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole AND NOT r.rolcreatedb AND NOT r.rolreplication
+                AND NOT EXISTS (SELECT FROM pg_catalog.pg_auth_members m WHERE m.member=r.oid)
+                AND ($1='slook_migrator' OR NOT EXISTS (SELECT FROM pg_catalog.pg_database d WHERE d.datname=current_database() AND d.datdba=r.oid))
+                FROM pg_catalog.pg_roles r WHERE r.rolname=current_user")
+                .bind(role).fetch_one(conn).await?;
+            if !safe {return Err(sqlx::Error::Protocol("unexpected database role".into()))}
+            Ok(())
+        }))
         .connect(&setting(setting_name)?)
         .await
-        .map_err(|_| "database unavailable")?;
-    let safe=sqlx::query_scalar::<_,bool>("SELECT current_user::text=$1 AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb FROM pg_roles WHERE rolname=current_user")
-        .bind(role).fetch_one(&connections).await.map_err(|_|"role check failed")?;
-    if !safe {
-        return Err("unexpected database role");
+        .map_err(|_| "database unavailable or unsafe role")
+}
+
+fn command(args: &[String], terminal: bool) -> Result<&str> {
+    match args {
+        [cmd] if matches!(cmd.as_str(), "serve" | "migrate") => Ok(cmd),
+        [cmd] if matches!(cmd.as_str(), "init" | "provision") && terminal => Ok(cmd),
+        [cmd, flag]
+            if matches!(cmd.as_str(), "init" | "provision") && flag == "--allow-secret-stdout" =>
+        {
+            Ok(cmd)
+        }
+        [cmd] if matches!(cmd.as_str(), "init" | "provision") => {
+            Err("enrollment secret requires a private terminal or explicit --allow-secret-stdout")
+        }
+        _ => Err("usage: slook-server migrate | init | provision | serve"),
     }
-    Ok(connections)
 }
 async fn run() -> Result<()> {
-    match env::args().nth(1).as_deref() {
-        Some("migrate") => {
+    let args: Vec<_> = env::args().skip(1).collect();
+    match command(&args, std::io::stdout().is_terminal())? {
+        "migrate" => {
             let owner = pool("SLOOK_MIGRATOR_URL", "slook_migrator").await?;
             let migrations = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
             Migrator::new(migrations)
@@ -31,7 +54,7 @@ async fn run() -> Result<()> {
                 .await
                 .map_err(|_| "migration failed")?;
         }
-        Some("init") => {
+        "init" => {
             let owner = pool("SLOOK_MIGRATOR_URL", "slook_migrator").await?;
             let setup = slook_storage::bootstrap::initialize(&owner, &setting("SLOOK_ORG_NAME")?)
                 .await
@@ -43,7 +66,7 @@ async fn run() -> Result<()> {
                 setup.enrollment.expose()
             );
         }
-        Some("provision") => {
+        "provision" => {
             let owner = pool("SLOOK_MIGRATOR_URL", "slook_migrator").await?;
             let org = uuid::Uuid::parse_str(&setting("SLOOK_ORG_ID")?)
                 .map_err(|_| "invalid organization")?;
@@ -65,7 +88,7 @@ async fn run() -> Result<()> {
                 token.expose()
             );
         }
-        Some("serve") => {
+        "serve" => {
             let data = pool("SLOOK_APP_URL", "slook_app").await?;
             let identity = pool("SLOOK_IDENTITY_URL", "slook_identity").await?;
             let router = slook_server::router(&setting("SLOOK_ORIGIN")?, identity, data)
@@ -84,6 +107,21 @@ async fn run() -> Result<()> {
         _ => return Err("usage: slook-server migrate | init | provision | serve"),
     }
     Ok(())
+}
+
+#[test]
+fn secret_output_requires_explicit_consent_before_bootstrap() {
+    for cmd in ["init", "provision"] {
+        assert!(command(&[cmd.into()], false).is_err());
+        assert_eq!(command(&[cmd.into()], true), Ok(cmd));
+        assert_eq!(
+            command(&[cmd.into(), "--allow-secret-stdout".into()], false),
+            Ok(cmd)
+        );
+        assert!(command(&[cmd.into(), "--unknown".into()], true).is_err());
+    }
+    assert!(command(&["serve".into(), "--allow-secret-stdout".into()], false).is_err());
+    assert_eq!(command(&["migrate".into()], false), Ok("migrate"));
 }
 
 #[tokio::main]

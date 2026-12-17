@@ -58,7 +58,8 @@ def run():
         }})
         # Never pass the one-time authorization through argv or print its value.
         result = compose('run', '--rm', '--no-deps', '-T', 'migrate', 'cargo',
-                         'run', '--locked', '-p', 'slook-server', '--', 'init', capture=True)
+                         'run', '--locked', '-p', 'slook-server', '--', 'init',
+                         '--allow-secret-stdout', capture=True)
         args = [line.split(': ')[-1] for line in result.stdout.strip().splitlines()[-3:]]
         args.append(synthetic_archive())
         page.evaluate(pathlib.Path(__file__).with_name('browser.js').read_text(), args)
