@@ -104,14 +104,16 @@ Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}` :
 
 Après dix minutes ou changement de génération des accès, la restitution est refusée (`expired` ou `404`). Une révision manquante ou obsolète masque toutes les sources (`needs_review`). Le serveur ne stocke pas de copie des textes cités. Les lexèmes de la question restent sensibles et sont conservés jusqu’à transition ou nettoyage à la prochaine création par le même délégant. Voir [agents](agents.md).
 
-## Préparation Slack
+## Préparation et publication Slack
 
 Préfixe `/v1/organizations/{org}/workspaces/{workspace}/imports/slack`. Propriétaire de l’organisation, membre actif de l’espace, session de moins de cinq minutes. Pour ce pilote, utiliser uniquement des archives synthétiques.
 
 - `POST` avec `Content-Type: application/zip`, `Slook-Slack-Team: T…` et le ZIP brut (8 Mio maximum). L’espace doit être vide. Retour : `id`, `sha256`, `version`, `users`, `channels`, `messages`, `skipped_events`. Le même plan redonne le même lot ; un changement de plan ou d’équipe renvoie `409` tant que le lot existe.
 - `GET /{batch}` retourne ce bilan sans les textes ni les profils. `DELETE /{batch}` supprime le lot et retourne `{}`. Seul le propriétaire ayant déposé le lot peut le consulter ou le supprimer.
 
-Voir le [contrat Slack](migration/contract.md) pour les limites de conversion. Aucune publication implicite, aucun envoi à un fournisseur externe.
+- `POST /{batch}/publish` avec `{"team_id":"T1","sha256":"…","accept_text_only":true}` confirme explicitement le plan et ses pertes. Réservé à une organisation sans conversation. Une empreinte ou une équipe différente renvoie `412` avant publication. Un succès retourne `state: published` et le bilan ; répéter exactement la confirmation restitue le même reçu. Le lot préparé est supprimé.
+
+Les canaux créés sont **privés**, accessibles initialement au seul propriétaire ayant confirmé. Les auteurs historiques ne peuvent pas se connecter. Voir le [contrat Slack](migration/contract.md) pour les limites de conversion. Aucune publication implicite, aucun envoi à un fournisseur externe.
 
 ## Exploitation et limites
 

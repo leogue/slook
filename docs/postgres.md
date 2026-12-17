@@ -1,6 +1,6 @@
 # Persistance PostgreSQL — première tranche
 
-**Pilote local, migrations 1 à 9** : identité, cloisonnement, passkeys, messagerie, membres, réactions, curseurs privés et recherche. Voir [API](api.md). La migration 8 exige l’extension `vector` dans `public`, à installer avant migration avec les droits d’administration PostgreSQL. Les scénarios de test utilisent uniquement des identités synthétiques.
+**Pilote local, migrations 1 à 12** : identité, cloisonnement, passkeys, messagerie, membres, réactions, curseurs privés, recherche, missions et import Slack. Voir [API](api.md). La migration 8 exige l’extension `vector` dans `public`, à installer avant migration avec les droits d’administration PostgreSQL. Les scénarios de test utilisent uniquement des identités synthétiques.
 
 ## Vérification reproductible
 

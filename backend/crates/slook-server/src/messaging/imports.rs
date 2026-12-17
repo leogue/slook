@@ -15,6 +15,31 @@ pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/imports/slack", post(stage))
         .route("/imports/slack/{batch}", get(batch).delete(batch))
+        .route("/imports/slack/{batch}/publish", post(publish))
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Approval {
+    team_id: String,
+    sha256: String,
+    accept_text_only: bool,
+}
+async fn publish(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((org, ws, id)): Path<(Uuid, Uuid, Uuid)>,
+    Json(body): Json<Approval>,
+) -> Api<Json<Value>> {
+    if !body.accept_text_only {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    Ok(Json(
+        recent(&app, &headers, org, ws)
+            .await?
+            .publish_slack(id, &body.team_id, &body.sha256)
+            .await
+            .map_err(status)?,
+    ))
 }
 async fn stage(
     State(app): State<App>,
