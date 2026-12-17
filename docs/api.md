@@ -60,6 +60,12 @@ Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages
 - `PUT {"version":1}` pour indexer le texte ; `PUT {"version":1,"file_id":"…"}` pour une image PNG ou JPEG S3 du même message. Réponse `204`, `412` si la version fournie est périmée avant le calcul, `503` si l’encodeur est indisponible. Les directs et les auteurs historiques sont exclus.
 - `DELETE` pour retirer les deux projections Clipstral, y compris si l’encodeur est arrêté. Les fichiers d’origine et la recherche lexicale restent intacts.
 
+### Chercher à partir d’une image
+
+`GET /v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file/{file}/similar` prend comme référence une image déjà indexée. Jusqu’à 25 autres messages visibles de cet espace sont classés par proximité cosinus avec leur meilleure projection de même génération. `matched_on` indique `text` ou `image` ; `file_id` désigne le fichier correspondant si une image a été retenue. Un résultat est un voisin, pas une preuve de correspondance.
+
+La référence et les résultats sont filtrés dans un même instantané PostgreSQL. Ni lecture S3 ni nouvel appel au modèle. Référence inaccessible, supprimée ou non indexée : `404`. Aucun voisin accessible : `[]`.
+
 ## Lecture et sourdine
 
 `GET /channels` inclut `last_seq` et, pour les participants, `read_seq`, `unread` et `muted` (sinon `null`). `unread` compte les messages encore visibles des autres, réponses comprises, après le curseur personnel ; les éditions et réactions ne créent pas de non-lus. À l’adhésion, le curseur démarre à zéro. Un retrait supprime ces préférences.

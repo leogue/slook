@@ -136,7 +136,14 @@ async ([org, workspace, code, archive]) => {
     const semanticSearch = () => request('POST', base + '/search', { q: 'unrelated', clipstral: true });
     await request('PUT', indexPath, { version: 1, file_id: fileId }, 204);
     check((await semanticSearch())[0].id === reply.id, 'image retrieval with synthetic encoder');
+    const related = await send(crypto.randomUUID(), 'Related');
+    const relatedIndex = `${messages}/${related.id}/index`;
+    await request('PUT', relatedIndex, { version: 1 }, 204);
+    const similar = await request('GET', blobPath + '/similar');
+    check(similar.length === 1 && similar[0].id === related.id && similar[0].matched_on === 'text', 'image to text');
+    await request('DELETE', relatedIndex, undefined, 204);
     await request('DELETE', blobPath, undefined, 204);
+    await request('GET', blobPath + '/similar', undefined, 404);
     await request('GET', blobPath, undefined, 404);
     check((await semanticSearch()).length === 0, 'removed image no longer indexed');
     await request('PUT', indexPath, { version: 1 }, 204);

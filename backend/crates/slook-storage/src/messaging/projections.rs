@@ -11,6 +11,27 @@ pub(super) fn valid(model: &str, v: &[f32]) -> bool {
         && (v.iter().map(|x| x * x).sum::<f32>() - 1.0).abs() < 0.001
 }
 impl Workspace<'_> {
+    pub async fn similar(
+        &self,
+        channel: Uuid,
+        message: Uuid,
+        file: Uuid,
+    ) -> Result<Vec<serde_json::Value>> {
+        let mut tx = self.transaction().await?;
+        let page = sqlx::query_scalar::<_, sqlx::types::Json<Vec<serde_json::Value>>>(
+            include_str!("similar.sql"),
+        )
+        .bind(self.org())
+        .bind(self.id())
+        .bind(channel)
+        .bind(message)
+        .bind(file)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Error::Invisible)?;
+        tx.commit().await?;
+        Ok(page.0)
+    }
     pub async fn projection_source(&self, c: Uuid, m: Uuid) -> Result<(i64, String, i64)> {
         let mut tx = self.transaction().await?;
         let source=sqlx::query_as("SELECT m.version,m.body,m.projection_epoch FROM slook.message m JOIN slook.conversation ch ON (ch.org_id,ch.id)=(m.org_id,m.conversation_id)
