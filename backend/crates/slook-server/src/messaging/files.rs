@@ -25,6 +25,10 @@ pub(super) fn routes() -> Router<App> {
             "/channels/{channel}/messages/{message}/file/{file}",
             get(download).delete(remove),
         )
+        .route(
+            "/channels/{channel}/messages/{message}/file/{file}/similar",
+            get(similar),
+        )
 }
 #[derive(Deserialize)]
 struct Target {
@@ -33,6 +37,19 @@ struct Target {
     channel: Uuid,
     message: Uuid,
     file: Uuid,
+}
+
+async fn similar(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(t): Path<Target>,
+) -> Api<Json<Vec<Value>>> {
+    let ws = scope(&app, &headers, t.org, t.workspace).await?;
+    Ok(Json(
+        ws.similar(t.channel, t.message, t.file)
+            .await
+            .map_err(status)?,
+    ))
 }
 
 /// The durable marker survives cancellation, failed DELETE or process exit.

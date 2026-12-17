@@ -191,6 +191,20 @@ async fn posts_replies_revisions_and_revocation() {
             .unwrap()
             .is_empty()
     );
+    assert!(
+        bob.similar(private, private_post, blob)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        other.similar(private, private_post, blob).await,
+        Err(Error::Invisible)
+    );
+    assert_eq!(
+        bob.similar(public, private_post, blob).await,
+        Err(Error::Invisible)
+    );
     let page = bob.export_page(private, 0, None).await.unwrap();
     assert_eq!(page[1]["attachment"]["text"], "draft");
     assert!(page[1].get("account_id").is_none());
@@ -232,6 +246,10 @@ async fn posts_replies_revisions_and_revocation() {
             .await
             .unwrap()
             .is_empty()
+    );
+    assert_eq!(
+        bob.similar(private, private_post, blob).await,
+        Err(Error::Invisible)
     );
     alice
         .finish_file(private, private_post, blob, true)
@@ -715,6 +733,51 @@ async fn posts_replies_revisions_and_revocation() {
     assert_eq!(
         alice.export_page(fresh, after, Some(head)).await,
         Err(Error::Stale)
+    );
+    let photos = alice.create("Photos", false).await.unwrap();
+    let source = alice
+        .post(photos, key(126), None, "source".into())
+        .await
+        .unwrap();
+    let Reservation::Pending(image) = alice
+        .reserve_file(photos, source, 5, &[3; 32])
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    alice
+        .finish_file(photos, source, image, false)
+        .await
+        .unwrap();
+    alice
+        .project(photos, source, (1, 0), Some(image), multimodal)
+        .await
+        .unwrap();
+    let hidden = alice.create("Hidden", true).await.unwrap();
+    let candidate = alice
+        .post(hidden, key(127), None, "candidate".into())
+        .await
+        .unwrap();
+    alice
+        .project(hidden, candidate, (1, 0), None, multimodal)
+        .await
+        .unwrap();
+    assert!(bob.similar(photos, source, image).await.unwrap().is_empty());
+    alice.channel_member(hidden, key(10), true).await.unwrap();
+    let hits = bob.similar(photos, source, image).await.unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0]["id"], candidate.to_string());
+    assert_eq!(hits[0]["matched_on"], "text");
+    alice.channel_member(hidden, key(10), false).await.unwrap();
+    assert!(bob.similar(photos, source, image).await.unwrap().is_empty());
+    alice
+        .finish_file(photos, source, image, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        alice.similar(photos, source, image).await,
+        Err(Error::Invisible)
     );
     assert_eq!(
         alice.messages(direct, 0, None, None).await,
