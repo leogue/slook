@@ -1,4 +1,4 @@
-async ([org, workspace, code, archive]) => {
+async ([org, workspace, code, archive, pdf]) => {
     const check = (condition, label) => { if (!condition) throw Error(label); };
     async function request(method, url, body, expected = 200, headers = {}) {
         const response = await fetch(url, {
@@ -150,6 +150,22 @@ async ([org, workspace, code, archive]) => {
     check((await semanticSearch())[0].id === reply.id, 'text retrieval with synthetic encoder');
     await request('DELETE', indexPath, undefined, 204);
     check((await semanticSearch()).length === 0, 'removed projection');
+    const malformed = await (await putFile(new TextEncoder().encode('%PDF-broken'))).json();
+    await request('PUT', indexPath, { version: 1, file_id: malformed.id }, 422);
+    await request('DELETE', `${filePath}/${malformed.id}`, undefined, 204);
+    const documentFile = await (await putFile(Uint8Array.from(atob(pdf), c => c.charCodeAt(0)))).json();
+    const pdfSearch = () => request('POST', base + '/search', { q: 'OrbitQuartz' });
+    check((await pdfSearch()).length === 0, 'no automatic PDF indexing');
+    await request('PUT', indexPath, { version: 1, file_id: documentFile.id }, 204);
+    const pages = await pdfSearch();
+    check(pages.length === 1 && pages[0].page === 2 && pages[0].file_id === documentFile.id, 'native PDF text');
+    const visual = await semanticSearch();
+    check(visual.length === 1 && visual[0].page === 1 && visual[0].id === reply.id, 'graphical PDF page');
+    const textual = await request('POST', base + '/search', { q: 'planetary', clipstral: true });
+    check(textual.length === 1 && textual[0].page === 2, 'semantic PDF text without lexical match');
+    await request('DELETE', indexPath, undefined, 204);
+    check(!(await pdfSearch()).length && !(await semanticSearch()).length, 'withdraw PDF');
+    await request('DELETE', `${filePath}/${documentFile.id}`, undefined, 204);
     const keys = await request('GET', '/v1/me/passkeys');
     await request('DELETE', '/v1/me/passkeys/' + keys.ids[0], undefined, 409);
     await auth('logout', {}, 204);

@@ -5,6 +5,7 @@ use super::{
 use serde::Deserialize;
 use tokio::sync::Semaphore;
 
+mod pdf;
 static INDEX: Semaphore = Semaphore::const_new(1);
 pub(super) fn routes() -> Router<App> {
     Router::new().route(
@@ -52,6 +53,14 @@ async fn index(
             .get(t.org, file, size, &digest)
             .await
             .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+        if data.starts_with(b"%PDF-") {
+            return tokio::time::timeout(
+                std::time::Duration::from_secs(120),
+                pdf::index(&app, &headers, &t, (version, epoch), file, data),
+            )
+            .await
+            .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?;
+        }
         if !data.starts_with(b"\x89PNG\r\n\x1a\n") && !data.starts_with(b"\xff\xd8\xff") {
             return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
         }

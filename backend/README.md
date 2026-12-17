@@ -32,7 +32,7 @@ La première commande lance formatage en mode vérification, Clippy et tests, pu
 
 ## Test navigateur facultatif
 
-Depuis la racine du dépôt, avec Docker Compose, Google Chrome et le module Python `playwright` installés, libérer `127.0.0.1:8443` puis lancer `python3 backend/tests/browser.py`. Le test démarre un projet Compose aléatoire, emploie une passkey CTAP2 virtuelle et ne modifie pas les certificats de confiance du système. Seul le contexte navigateur de test accepte le certificat local. Les données synthétiques et les volumes de ce projet sont supprimés à la sortie normale ou en cas d’échec du scénario.
+Depuis la racine du dépôt, avec Docker Compose, Google Chrome et le module Python `playwright` installés, libérer `127.0.0.1:8443` puis lancer `python3 backend/tests/browser.py`. Le test démarre un projet Compose aléatoire, emploie une passkey CTAP2 virtuelle et ne modifie pas les certificats de confiance du système. Le scénario couvre aussi la panne et la reprise de RustFS, le rendu PDFium d’un PDF synthétique, la recherche par page et le retrait. Le modèle est simulé, sans téléchargement de poids. Seul le contexte navigateur de test accepte le certificat local. Les données synthétiques et les volumes de ce projet sont supprimés à la sortie normale ou en cas d’échec du scénario.
 
 Le parcours couvre notamment la non-réutilisation du défi, les messages, réactions, changements, recherche, curseurs de lecture et fermeture du WebSocket après déconnexion. Il ne valide pas les authentificateurs matériels.
 

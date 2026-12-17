@@ -33,6 +33,11 @@ jobs:
       - run: docker compose run --build --rm -T backend
       - name: PostgreSQL migrations and tenant isolation
         run: sh backend/test-postgres.sh
+      - name: Chrome, RustFS and PDFium with synthetic embeddings
+        run: |
+          python3 -m venv "$RUNNER_TEMP/slook-browser"
+          "$RUNNER_TEMP/slook-browser/bin/pip" install --only-binary=:all: playwright==1.60.0
+          "$RUNNER_TEMP/slook-browser/bin/python" backend/tests/browser.py
       - name: Check pgvector
         run: |
           docker compose up -d --wait db
