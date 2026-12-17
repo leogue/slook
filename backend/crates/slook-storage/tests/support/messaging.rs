@@ -111,6 +111,53 @@ async fn posts_replies_revisions_and_revocation() {
         bob.changes(private, 1).await.unwrap()[0]["attachment"]["bytes"],
         5
     );
+    use slook_storage::messaging::files::Reservation;
+    assert!(
+        bob.reserve_file(private, private_post, 3, &[1; 32])
+            .await
+            .is_err()
+    );
+    let Reservation::Pending(blob) = alice
+        .reserve_file(private, private_post, 3, &[1; 32])
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert!(
+        alice
+            .file_metadata(private, private_post, blob)
+            .await
+            .is_err()
+    );
+    assert!(
+        alice
+            .reserve_file(private, private_post, 3, &[1; 32])
+            .await
+            .is_err()
+    );
+    assert!(
+        bob.finish_file(private, private_post, blob, false)
+            .await
+            .is_err()
+    );
+    alice
+        .finish_file(private, private_post, blob, false)
+        .await
+        .unwrap();
+    assert!(
+        matches!(alice.reserve_file(private,private_post,3,&[1;32]).await.unwrap(),Reservation::Existing(id) if id==blob)
+    );
+    assert_eq!(
+        bob.file_metadata(private, private_post, blob)
+            .await
+            .unwrap(),
+        (3, vec![1; 32])
+    );
+    assert_eq!(
+        other.file_metadata(private, private_post, blob).await,
+        Err(Error::Invisible)
+    );
     let page = bob.export_page(private, 0, None).await.unwrap();
     assert_eq!(page[1]["attachment"]["text"], "draft");
     assert!(page[1].get("account_id").is_none());
@@ -143,6 +190,24 @@ async fn posts_replies_revisions_and_revocation() {
         bob.download(private, private_post, doc).await,
         Err(Error::Invisible)
     );
+    assert_eq!(
+        bob.file_metadata(private, private_post, blob).await,
+        Err(Error::Invisible)
+    );
+    alice
+        .finish_file(private, private_post, blob, true)
+        .await
+        .unwrap();
+    assert!(
+        alice
+            .file_metadata(private, private_post, blob)
+            .await
+            .is_err()
+    );
+    assert!(other.collect_files(None).await.unwrap().is_empty());
+    assert_eq!(alice.collect_files(None).await.unwrap(), vec![blob]);
+    alice.collect_files(Some(blob)).await.unwrap();
+    assert!(alice.collect_files(None).await.unwrap().is_empty());
     alice.detach(private, private_post, doc).await.unwrap();
     assert_eq!(
         alice.download(private, private_post, doc).await,
@@ -515,7 +580,21 @@ async fn posts_replies_revisions_and_revocation() {
         .unwrap();
     assert_eq!(bob.inbox(None).await.unwrap().len(), 1);
     let file = alice.attach(fresh, ephemeral, b"text").await.unwrap();
+    let Reservation::Pending(pending) = alice
+        .reserve_file(fresh, ephemeral, 4, &[2; 32])
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
     alice.revise(fresh, ephemeral, 1, None).await.unwrap();
+    assert!(
+        alice
+            .finish_file(fresh, ephemeral, pending, false)
+            .await
+            .is_err()
+    );
+    assert!(alice.collect_files(None).await.unwrap().is_empty());
     assert_eq!(
         alice.download(fresh, ephemeral, file).await,
         Err(Error::Invisible)

@@ -119,6 +119,21 @@ async ([org, workspace, code, archive]) => {
     await request('DELETE', documentPath, undefined, 204);
     await request('GET', documentPath, undefined, 404);
     check((await request('GET', base + '/inbox')).length === 0, 'no self notifications');
+    const filePath = `${messages}/${reply.id}/file`;
+    const binary = new Uint8Array([0, 1, 255, 0, 42]);
+    const putFile = body => fetch(filePath, { method: 'PUT', body,
+        headers: { 'Content-Type': 'application/octet-stream' } });
+    const stored = await putFile(binary);
+    check(stored.ok, 'S3 PUT ' + stored.status);
+    const { id: fileId } = await stored.json();
+    check((await (await putFile(binary)).json()).id === fileId, 'S3 replay');
+    check((await putFile(new Uint8Array([5]))).status === 409, 'S3 conflict');
+    const blobPath = `${filePath}/${fileId}`;
+    const downloaded = await fetch(blobPath);
+    check(downloaded.ok && downloaded.headers.get('Content-Disposition').startsWith('attachment;'), 'S3 download');
+    check(new Uint8Array(await downloaded.arrayBuffer()).toString() === binary.toString(), 'S3 binary bytes');
+    await request('DELETE', blobPath, undefined, 204);
+    await request('GET', blobPath, undefined, 404);
     const keys = await request('GET', '/v1/me/passkeys');
     await request('DELETE', '/v1/me/passkeys/' + keys.ids[0], undefined, 409);
     await auth('logout', {}, 204);

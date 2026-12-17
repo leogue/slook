@@ -67,6 +67,18 @@ La branche vectorielle expérimentale accepte aussi `semantic: {model, vector}` 
 
 Les messages incluent les identifiants locaux, le fil, la date, la séquence, la version, le texte courant, les compteurs de réactions et le texte de la pièce jointe avec son empreinte. Les suppressions ont un texte nul. Ni session, ni profil global, ni ancienne révision ne sont exportés. Protéger ces fichiers confidentiels : une révocation ne peut pas effacer une copie déjà téléchargée. Il ne s’agit pas d’une sauvegarde complète ni d’un format de réimportation validé.
 
+## Fichiers binaires privés (S3)
+
+Le [Compose de développement](../compose.dev.yaml) démarre [RustFS](https://docs.rustfs.com/en/installation/container/docker) sur son réseau interne sans port publié. L’API crée `slook-dev` au démarrage. Le volume `local-objects` persiste après `down`. Ne pas utiliser ces identifiants de démonstration ni ces volumes pour des données réelles.
+
+Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file` :
+
+- `PUT` avec `Content-Type: application/octet-stream` et les octets bruts (1 octet à 8 Mio). Un fichier par message, auteur participant uniquement. Répéter le même contenu restitue `id` ; un contenu différent ou un dépôt en cours renvoie `409`.
+- `GET /{file}` vérifie les accès avant et après lecture et contrôle la taille et SHA-256. Téléchargement forcé sous `download.bin`, sans nom fourni par le client ni URL signée exposée. `DELETE /{file}` retire le fichier de son propre message. Supprimer le message retire aussi le fichier.
+- `file` dans l’historique, la synchronisation et l’export contient `id`, `bytes` et `sha256` ou `null`. L’export JSONL ne contient pas les octets S3. Les documents texte en base restent indépendants.
+
+Hors Compose, configurer `SLOOK_S3_ENDPOINT` (HTTPS), `SLOOK_S3_REGION`, `SLOOK_S3_BUCKET`, `SLOOK_S3_ACCESS_KEY`, `SLOOK_S3_SECRET_KEY` avec un bucket privé précréé et des droits limités au préfixe `v1/`. Sans endpoint, transfert désactivé. L’option `SLOOK_S3_DEV_BOOTSTRAP=true` autorise exclusivement `http://rustfs:9000` pour la démo. Ne pas journaliser les URL S3. Pas encore d’analyse antivirus, de chiffrement applicatif par organisation ni de garantie de purge immédiate des objets physiques. Voir [ADR-011](decisions.md).
+
 ## Pièces jointes texte
 
 Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/attachment` :
@@ -75,7 +87,7 @@ Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages
 - `GET /{document}` exige encore l’accès au message et force le téléchargement comme `document.txt`, jamais un affichage intégré. `DELETE /{document}` est réservé à l’auteur participant. La suppression du message supprime aussi le fichier.
 - Le champ `attachment` de l’historique et des changements contient `id`, `bytes` et `sha256` ou `null`. L’ajout et le retrait avancent le curseur (`kind: attachment`), pas la version du texte. Aucun contenu de fichier dans la recherche ou les missions.
 
-Pilote limité à un document par message dans PostgreSQL. Ni stockage objet externe, ni détection de logiciels malveillants, ni chiffrement par organisation de ces octets. Un document téléchargé reste une entrée non fiable.
+Pilote limité à un document par message dans PostgreSQL. Cette route ne passe pas par S3. Ni détection de logiciels malveillants, ni chiffrement par organisation de ces octets. Un document téléchargé reste une entrée non fiable.
 
 ## Notifications internes
 

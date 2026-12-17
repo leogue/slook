@@ -91,8 +91,14 @@ async fn run() -> Result<()> {
         "serve" => {
             let data = pool("SLOOK_APP_URL", "slook_app").await?;
             let identity = pool("SLOOK_IDENTITY_URL", "slook_identity").await?;
-            let router = slook_server::router(&setting("SLOOK_ORIGIN")?, identity, data)
-                .map_err(|_| "invalid HTTPS origin")?;
+            let objects = slook_server::objects::Objects::configured().await?;
+            let router = slook_server::router_with_objects(
+                &setting("SLOOK_ORIGIN")?,
+                identity,
+                data,
+                objects,
+            )
+            .map_err(|_| "invalid HTTPS origin")?;
             let address = env::var("SLOOK_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
             let socket = tokio::net::TcpListener::bind(address)
                 .await
