@@ -7,6 +7,8 @@ docker compose -f compose.dev.yaml up -d --build gateway
 docker compose -f compose.dev.yaml run --rm --no-deps migrate cargo run --locked -p slook-server -- init
 ```
 
+`init` et `provision` exigent une sortie vers un terminal privé. Hors terminal, ils refusent de créer le compte avant toute écriture. L’option `--allow-secret-stdout` est réservée aux automatisations qui capturent le secret en mémoire sans journaliser la sortie, comme le test Chrome. Ne pas l’utiliser dans une commande dont la sortie est archivée.
+
 La première commande crée une base locale dédiée, exécute les migrations puis lance l’API derrière Caddy, sur `https://localhost:8443`. Le certificat local de Caddy n’est pas approuvé automatiquement. Ne pas désactiver la vérification TLS du système. La seconde commande est réservée au premier propriétaire vérifié et **ne fonctionne que sur une base vide**. Elle affiche les UUID d’organisation et d’espace et un secret d’enrôlement valable dix minutes. Le remettre en personne, ne jamais le partager dans une issue, une URL ou un journal. En cas d’expiration, pas de réémission automatique. Ne pas utiliser de données réelles. `docker compose -f compose.dev.yaml down` conserve les données et le certificat.
 
 ## Contrat v1
@@ -142,6 +144,6 @@ Les canaux créés sont **privés**, accessibles initialement au seul propriéta
 
 ## Exploitation et limites
 
-- Mode `serve` : `SLOOK_APP_URL`, `SLOOK_IDENTITY_URL`, `SLOOK_ORIGIN` (HTTPS canonique sans slash final), `SLOOK_BIND` (par défaut `127.0.0.1:8080`). Le port HTTP interne ne doit pas être publié directement. Mode `migrate` et `init` : uniquement `SLOOK_MIGRATOR_URL` et, pour `init`, `SLOOK_ORG_NAME`. Les trois rôles sont séparés ; les mots de passe factices de Compose ne sont pas ceux des utilisateurs.
+- Mode `serve` : `SLOOK_APP_URL`, `SLOOK_IDENTITY_URL`, `SLOOK_ORIGIN` (HTTPS canonique sans slash final), `SLOOK_BIND` (par défaut `127.0.0.1:8080`). Le port HTTP interne ne doit pas être publié directement. Mode `migrate` et `init` : uniquement `SLOOK_MIGRATOR_URL` et, pour `init`, `SLOOK_ORG_NAME`. Chaque connexion physique contrôle le rôle attendu, identique au rôle de connexion, sans appartenance explicite à un autre rôle ni privilège élevé. Les rôles applicatifs ne doivent pas posséder la base. Ces contrôles ne remplacent pas une revue des droits SQL. Les trois rôles sont séparés ; les mots de passe factices de Compose ne sont pas ceux des utilisateurs.
 - Au plus 1 024 cérémonies par processus, durée 120 s, consommation sous verrou avant décodage de la réponse. Une seule instance, pas de reprise des cérémonies après redémarrage. Le code ne fournit pas encore de quotas par client, de protection distribuée contre la saturation, de politique de sauvegarde ou de récupération de compte.
 - Ce déploiement local ne démontre ni TLS hybride de bout en bout, ni sécurité de production. Aucune clé matérielle ou plateforme biométrique physique n’a été validée. Les politiques de récupération, les tests de charge, les délais de requête et la configuration des certificats restent à étudier avant exposition réseau.
