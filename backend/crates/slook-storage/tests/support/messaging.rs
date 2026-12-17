@@ -93,6 +93,18 @@ async fn posts_replies_revisions_and_revocation() {
         .await
         .unwrap();
     assert_eq!(bob.messages(direct, 0, None, None).await.unwrap().len(), 1);
+    let inbox = bob.inbox(None).await.unwrap();
+    assert_eq!(inbox.len(), 1);
+    assert_eq!(inbox[0]["reason"], "direct");
+    assert!(inbox[0].get("text").is_none());
+    let cursor = serde_json::from_value(inbox[0]["message_id"].clone()).unwrap();
+    assert!(bob.inbox(Some(cursor)).await.unwrap().is_empty());
+    assert!(other.inbox(None).await.unwrap().is_empty());
+    assert!(alice.inbox(None).await.unwrap().is_empty());
+    bob.read_state(direct, None, Some(true)).await.unwrap();
+    assert!(bob.inbox(None).await.unwrap().is_empty());
+    bob.read_state(direct, Some(1), Some(false)).await.unwrap();
+    assert!(bob.inbox(None).await.unwrap().is_empty());
     assert_eq!(
         other
             .post(public, key(11), None, "cross tenant".into())
@@ -209,6 +221,11 @@ async fn posts_replies_revisions_and_revocation() {
         bob.react(public, root, "👍", true).await.unwrap();
     }
     assert_eq!(alice.head(public).await, Ok(3));
+    let inbox = alice.inbox(None).await.unwrap();
+    assert_eq!(inbox.len(), 1);
+    assert_eq!(inbox[0]["reason"], "reply");
+    assert!(bob.inbox(None).await.unwrap().is_empty());
+    assert!(other.inbox(None).await.unwrap().is_empty());
     assert_eq!(channel(alice.channels().await.unwrap())["unread"], 1);
     assert_eq!(channel(bob.channels().await.unwrap())["unread"], 0);
     assert_eq!(
@@ -309,6 +326,7 @@ async fn posts_replies_revisions_and_revocation() {
         Err(Error::Invisible)
     );
     assert_eq!(alice.members().await, Err(Error::Invisible));
+    assert!(alice.inbox(None).await.unwrap().is_empty());
     assert_eq!(alice.changes(direct, 0).await, Err(Error::Invisible));
     assert_eq!(alice.channels().await, Err(Error::Invisible));
     assert_eq!(alice.create("denied", false).await, Err(Error::Invisible));
@@ -323,6 +341,7 @@ async fn posts_replies_revisions_and_revocation() {
         alice.messages(private, 0, None, None).await,
         Err(Error::Invisible)
     );
+    assert!(alice.inbox(None).await.unwrap().is_empty());
     let plan = serde_json::json!({"version":1,"users":{"UA":false,"UB":true},"channels":{"CA":"Demo"},"messages":[
         {"channel":"CA","user":"UB","ts":"1700000000.000002","root":"1700000000.000001","text":"reply"},
         {"channel":"CA","user":"UA","ts":"1700000000.000001","root":"1700000000.000001","text":"root"}],"skipped_events":0});
@@ -402,7 +421,22 @@ async fn posts_replies_revisions_and_revocation() {
         2
     );
     tx.commit().await.unwrap();
-    assert_ne!(alice.direct(&[key(10)]).await.unwrap(), direct);
+    let fresh = alice.direct(&[key(10)]).await.unwrap();
+    assert_ne!(fresh, direct);
+    bob.read_state(fresh, None, Some(true)).await.unwrap();
+    alice
+        .post(fresh, key(25), None, "silent".into())
+        .await
+        .unwrap();
+    bob.read_state(fresh, None, Some(false)).await.unwrap();
+    assert!(bob.inbox(None).await.unwrap().is_empty());
+    let ephemeral = alice
+        .post(fresh, key(26), None, "temporary".into())
+        .await
+        .unwrap();
+    assert_eq!(bob.inbox(None).await.unwrap().len(), 1);
+    alice.revise(fresh, ephemeral, 1, None).await.unwrap();
+    assert!(bob.inbox(None).await.unwrap().is_empty());
     assert_eq!(
         alice.messages(direct, 0, None, None).await,
         Err(Error::Invisible)
