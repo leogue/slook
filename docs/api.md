@@ -11,7 +11,7 @@ La première commande crée une base locale dédiée, exécute les migrations pu
 
 ## Contrat v1
 
-Pas de frontend fourni. Les clients doivent être servis sur la même origine HTTPS. Mutations : en-tête `Origin` exact obligatoire. Corps JSON, limite 64 Kio. Cookies `__Host-slook-flow` et `__Host-slook` Secure, HttpOnly, SameSite=Strict, Path=/ ; le navigateur les gère. Aucune session dans le JSON. Les erreurs ne reflètent pas les données reçues. Clés et sessions : voir [cycle de vie](sessions.md).
+Pas de frontend fourni. Les clients doivent être servis sur la même origine HTTPS. Mutations : en-tête `Origin` exact obligatoire. Corps JSON, limite 64 Kio. Cookies `__Host-slook-flow` et `__Host-slook` Secure, HttpOnly, SameSite=Strict, Path=/ ; le navigateur les gère. Aucun jeton de session dans le JSON. Les erreurs ne reflètent pas les données reçues. Clés et sessions : voir [cycle de vie](sessions.md).
 
 | Méthode et route | Entrée et résultat |
 |---|---|
@@ -22,6 +22,9 @@ Pas de frontend fourni. Les clients doivent être servis sur la même origine HT
 | `POST /v1/auth/login/finish` | Assertion `PublicKeyCredential.toJSON()` ; 204 et nouvelle session. |
 | `GET /v1/me` | Compte courant, jamais un rôle global. |
 | `GET /v1/me/passkeys` | Liste des ID internes des clés actives. |
+| `GET /v1/me/sessions` | Session récente ; jusqu’à 100 sessions actives du compte pour ce RP, session courante en premier. Identifiant de gestion aléatoire, `current`, clé interne et dates seulement. |
+| `DELETE /v1/me/sessions/{id}` | Session récente ; révoque une autre session active du même compte, sans retirer sa clé. Pour la session courante utiliser `logout`. |
+| `GET /v1/me/security-events` | Session récente ; 50 derniers événements de sécurité du compte, type et horodatage uniquement. |
 | `DELETE /v1/me/passkeys/{id}` | Session récente ; 409 si dernière clé, 204 sinon. |
 | `POST /v1/auth/logout` ou `/v1/auth/logout-all` | 204 et suppression des cookies. La variante globale demande une session récente. |
 | `GET /v1/organizations/{org}/workspaces/{workspace}` | Espace courant autorisé ; 404 pour une cible absente ou inaccessible. |

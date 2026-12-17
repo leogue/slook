@@ -236,6 +236,36 @@ async fn registration_login_rotation_and_revocation() {
         .await
         .unwrap();
     let session_b = login(&store, &mut device_b, None).await.unwrap();
+    let temporary = login(&store, &mut device_b, None).await.unwrap();
+    let sessions = store.active_sessions(&temporary).await.unwrap();
+    assert_eq!(sessions.len(), 3);
+    assert_eq!(sessions[0]["current"], true);
+    assert!(sessions[0].get("digest").is_none());
+    let handle = serde_json::from_value(sessions[0]["id"].clone()).unwrap();
+    assert_eq!(
+        store.revoke_session(&temporary, handle).await,
+        Err(Error::Denied)
+    );
+    assert_eq!(
+        store.revoke_session(&guest_token, handle).await,
+        Err(Error::Denied)
+    );
+    store.revoke_session(&session_b, handle).await.unwrap();
+    assert_eq!(store.check_session(&temporary).await, Err(Error::Denied));
+    assert_eq!(store.recent_events(&temporary).await, Err(Error::Denied));
+    assert_eq!(store.active_sessions(&session_b).await.unwrap().len(), 2);
+    assert_eq!(
+        store.recent_events(&session_b).await.unwrap()[0]["kind"],
+        "session_revoked"
+    );
+    assert!(
+        store
+            .recent_events(&guest_token)
+            .await
+            .unwrap()
+            .iter()
+            .all(|e| e["kind"] != "session_revoked")
+    );
     store.revoke_key(&session_b, first_id).await.unwrap();
     assert_eq!(store.list_keys(&session_b).await.unwrap(), vec![second_id]);
     assert_eq!(store.authenticate(&rotated).await, Err(Error::Denied));
@@ -253,6 +283,8 @@ async fn registration_login_rotation_and_revocation() {
         .execute(&owner)
         .await
         .unwrap();
+    assert_eq!(store.active_sessions(&stale).await, Err(Error::Denied));
+    assert_eq!(store.recent_events(&stale).await, Err(Error::Denied));
     assert!(matches!(
         store
             .start_enrollment(Authorization::RecentSession(&stale))
