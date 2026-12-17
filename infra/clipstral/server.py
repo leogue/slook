@@ -43,6 +43,13 @@ def serve(encode):
         def log_message(self, *args):
             pass
 
+        def do_GET(self):
+            if self.path != '/healthz':
+                self.send_error(404)
+                return
+            self.send_response(204)
+            self.end_headers()
+
         def do_POST(self):
             try:
                 length = int(self.headers.get('Content-Length', '0'))

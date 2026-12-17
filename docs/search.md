@@ -30,6 +30,18 @@ Le [service d’inférence](../infra/clipstral/server.py) n’a pas de port publ
 
 Le test Chrome branche une fonction déterministe à la place du modèle pour vérifier le trajet RustFS → encodeur → pgvector → recherche → retrait. Ce test n’exécute pas les poids réels ni le décodage des images par le modèle.
 
+### Vérifier une installation avec ses poids réels
+
+Une fois le service `clipstral` déclaré `healthy` par Compose, lancer :
+
+```sh
+docker compose -f compose.dev.yaml -f compose.clipstral.yaml exec -T clipstral python -I /opt/clipstral/check.py
+```
+
+Le [diagnostic](../infra/clipstral/check.py) génère trois PNG et trois légendes françaises, sans requête vers Internet. Il vérifie la génération, la dimension, la norme, l’absence de sorties identiques et le refus d’une image invalide. `text_to_image_top1` est le **nombre** de bonnes associations strictes sur les trois paires, pas une mesure de pertinence sur les échanges d’une équipe. Un score faible doit être examiné, pas masqué par un seuil arbitraire. `elapsed_seconds` inclut les six encodages. Aucune image, légende ou représentation n’est imprimée.
+
+Pour tester uniquement la logique du diagnostic, sans modèle, exécuter `python3 -B infra/clipstral/test_check.py` avec Pillow installé. Les vecteurs de ces tests sont synthétiques.
+
 ## Chemin de lecture proposé
 
 1. Établir le sujet, l’organisation et les restrictions éventuelles de la mission. Construire la relation des messages publiés, non supprimés, dans leur révision courante, lisibles par ce sujet. Ajouter les filtres canal, auteur, plage de dates et fil. Ces conditions font partie de **chaque requête SQL**, pas d’un filtrage en Rust après un top global.
