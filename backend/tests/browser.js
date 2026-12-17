@@ -85,7 +85,7 @@ async ([org, workspace, code, archive]) => {
     const job = path + '/missions/' + mission.id;
     const evidence = await request('POST', job);
     check(evidence.sources[0].message_id === root.id, 'private evidence');
-    await send(crypto.randomUUID(), 'Answer', first.thread_id);
+    const reply = await send(crypto.randomUUID(), 'Answer', first.thread_id);
     await request('PATCH', item, { text: 'Edited' }, 200, { 'If-Match': '"1"' });
     await request('DELETE', item, undefined, 200, { 'If-Match': '"2"' });
     await waitSeq(5);
@@ -96,6 +96,18 @@ async ([org, workspace, code, archive]) => {
     check(changes.length === 5 && changes[0].text === null, 'changes');
     const state = await request('PATCH', path + '/read-state', { read_seq: 5 });
     check(state.read_seq === 5, 'read cursor');
+    const attachment = `${messages}/${reply.id}/attachment`;
+    const uploaded = await fetch(attachment, {
+        method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: 'Example',
+    });
+    check(uploaded.ok, 'attach');
+    const documentPath = attachment + '/' + (await uploaded.json()).id;
+    const file = await fetch(documentPath);
+    check(file.headers.get('Content-Disposition').startsWith('attachment;'), 'forced download');
+    check(await file.text() === 'Example', 'document bytes');
+    await request('DELETE', documentPath, undefined, 204);
+    await request('GET', documentPath, undefined, 404);
+    check((await request('GET', base + '/inbox')).length === 0, 'no self notifications');
     const keys = await request('GET', '/v1/me/passkeys');
     await request('DELETE', '/v1/me/passkeys/' + keys.ids[0], undefined, 409);
     await auth('logout', {}, 204);

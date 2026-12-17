@@ -5,6 +5,7 @@ use super::{
 use axum::{extract::Query, routing::patch};
 use serde::Deserialize;
 use slook_storage::messaging::{Error, Workspace};
+mod attachments;
 mod imports;
 mod members;
 mod missions;
@@ -12,6 +13,7 @@ pub(super) use members::workspaces;
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
+        .merge(attachments::routes())
         .merge(imports::routes())
         .merge(members::routes())
         .merge(missions::routes())

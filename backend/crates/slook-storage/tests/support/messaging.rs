@@ -61,7 +61,7 @@ async fn posts_replies_revisions_and_revocation() {
         bob.post(public, key(11), None, "unauthorized".into()).await,
         Err(Error::Invisible)
     );
-    alice
+    let private_post = alice
         .post(private, key(12), None, "restricted".into())
         .await
         .unwrap();
@@ -70,10 +70,54 @@ async fn posts_replies_revisions_and_revocation() {
         Err(Error::Invisible)
     );
     assert_eq!(other.changes(private, 0).await, Err(Error::Invisible));
+    assert_eq!(
+        alice.attach(private, private_post, b"\x00").await,
+        Err(Error::Invalid)
+    );
+    assert_eq!(
+        alice.attach(private, private_post, &[b'x'; 65537]).await,
+        Err(Error::Invalid)
+    );
+    let doc = alice.attach(private, private_post, b"draft").await.unwrap();
+    assert_eq!(alice.attach(private, private_post, b"draft").await, Ok(doc));
+    assert_eq!(
+        alice.attach(private, private_post, b"different").await,
+        Err(Error::Conflict)
+    );
+    assert_eq!(alice.head(private).await, Ok(2));
+    assert_eq!(
+        other.download(private, private_post, doc).await,
+        Err(Error::Invisible)
+    );
+    assert_eq!(
+        bob.download(private, private_post, doc).await,
+        Err(Error::Invisible)
+    );
     assert!(bob.channel_member(private, key(10), true).await.is_err());
     alice.channel_member(private, key(10), true).await.unwrap();
     assert_eq!(bob.messages(private, 0, None, None).await.unwrap().len(), 1);
+    assert_eq!(
+        bob.download(private, private_post, doc).await.unwrap(),
+        b"draft"
+    );
+    assert_eq!(
+        bob.detach(private, private_post, doc).await,
+        Err(Error::Invisible)
+    );
+    assert_eq!(
+        bob.changes(private, 1).await.unwrap()[0]["attachment"]["bytes"],
+        5
+    );
     alice.channel_member(private, key(10), false).await.unwrap();
+    assert_eq!(
+        bob.download(private, private_post, doc).await,
+        Err(Error::Invisible)
+    );
+    alice.detach(private, private_post, doc).await.unwrap();
+    assert_eq!(
+        alice.download(private, private_post, doc).await,
+        Err(Error::Invisible)
+    );
     assert_eq!(bob.changes(private, 0).await, Err(Error::Invisible));
     assert!(other.direct(&[key(10)]).await.is_err());
     assert!(alice.direct(&[ACTOR]).await.is_err());
@@ -435,7 +479,12 @@ async fn posts_replies_revisions_and_revocation() {
         .await
         .unwrap();
     assert_eq!(bob.inbox(None).await.unwrap().len(), 1);
+    let file = alice.attach(fresh, ephemeral, b"text").await.unwrap();
     alice.revise(fresh, ephemeral, 1, None).await.unwrap();
+    assert_eq!(
+        alice.download(fresh, ephemeral, file).await,
+        Err(Error::Invisible)
+    );
     assert!(bob.inbox(None).await.unwrap().is_empty());
     assert_eq!(
         alice.messages(direct, 0, None, None).await,
