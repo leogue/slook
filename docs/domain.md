@@ -53,7 +53,7 @@ Prérequis communs : organisation active, compte authentifié lié à l’acteur
 | Canal publié, mode `managers` | oui | oui | propriétaire du canal ou gestionnaire de ce canal uniquement |
 | Archivée | selon le type | comme avant archivage | non |
 
-Un retrait du canal public seul n’interdit donc pas de relire son historique. Pour cela, retirer l’adhésion à l’espace ou modifier l’audience. Le retrait de l’espace désactive dans la même transaction ses adhésions aux conversations : une réintégration ultérieure ne doit pas réactiver les anciens accès privés. Le pilote ne prévoit ni invité externe, ni canal partagé entre espaces. Les participants aux échanges directs sont fixes ; changer le groupe exige une nouvelle conversation.
+Un retrait du canal public seul n’interdit donc pas de relire son historique. Pour cela, retirer l’adhésion à l’espace ou modifier l’audience. Le retrait de l’espace désactive dans la même transaction ses adhésions aux conversations : une réintégration ultérieure ne doit pas réactiver les anciens accès privés. Un invité est soumis à une restriction supplémentaire : même sur un canal public, il doit être participant. Cette limite est imposée par la RLS et les commandes de gestion. Pas de canal partagé entre espaces. Les participants aux échanges directs sont fixes ; changer le groupe exige une nouvelle conversation.
 
 ## Passage futur à l’application et au stockage
 

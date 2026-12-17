@@ -7,6 +7,7 @@ pub enum OrganizationRole {
     Owner,
     Admin,
     Member,
+    Guest,
 }
 
 /// Inactive projections deliberately carry no usable login binding.
@@ -108,8 +109,21 @@ impl HumanAccess {
     pub fn can_read(&self, conversation: &Conversation) -> bool {
         conversation.publication != Publication::Staged
             && self.belongs_to(conversation.key.workspace)
-            && (conversation.kind == ConversationKind::PublicChannel
-                || self.participates_in(conversation.key))
+            && if matches!(
+                self.principal.state,
+                PrincipalState::Human {
+                    role: OrganizationRole::Guest,
+                    ..
+                }
+            ) {
+                matches!(
+                    conversation.kind,
+                    ConversationKind::PublicChannel | ConversationKind::PrivateChannel
+                ) && self.participates_in(conversation.key)
+            } else {
+                conversation.kind == ConversationKind::PublicChannel
+                    || self.participates_in(conversation.key)
+            }
     }
 
     /// Only the domain posting operation can derive the author of a live message.

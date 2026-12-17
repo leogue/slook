@@ -188,6 +188,27 @@ Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}` :
 
 Pour donner accès à un membre ordinaire existant, `PUT /v1/organizations/{org}/workspaces/{destination}/members/{principal}` avec `{"source_id":"…"}`. L’administrateur doit appartenir aux deux espaces et partager l’espace source avec le destinataire. Une réadhésion redonne accès aux canaux publics mais ne reconstitue pas les participations privées. La révocation dans un espace ne retire pas les autres adhésions.
 
+## Invitations, profils et administration de l’équipe
+
+Préfixe `/v1/organizations/{org}/workspaces/{workspace}`. Les commandes administratives et les listes de suivi nécessitent une authentification par passkey de moins de cinq minutes. Elles ne donnent pas accès aux conversations privées.
+
+### Inviter une personne sans compte
+
+1. Un administrateur ou propriétaire appelle `POST /invitations` avec `{"display_name":"Alex","guest":true}`. `201` renvoie `principal_id` et `enrollment` **une seule fois**. Transmettre cette autorisation de première clé en privé, jamais dans une URL, une trace ou un canal. Elle expire après dix minutes. Limite de 100 invitations ouvertes et 100 créations par heure par organisation.
+2. La personne utilise `/v1/auth/register/start` avec `enrollment`, enregistre sa passkey, puis se connecte séparément par WebAuthn. Aucun accès à l’espace à cette étape. Elle communique son `account_id` à l’administrateur par un canal indépendant vérifié.
+3. Après vérification de l’identité, appeler `POST /members/{principal}/approve` comme ci-dessous. Ne jamais approuver une demande sur la seule possession du secret. Cette procédure ne rattache pas un compte global existant et ne remplace pas le partage d’espaces.
+
+`GET /invitations` liste les invitations de cet espace avec `pending`, `expired`, `enrolled` ou `awaiting_approval`, sans identifiant global ni secret. `DELETE /invitations/{principal}` annule la demande et retire l’autorisation d’enrôlement si elle existe. Un compte déjà enrôlé ne reçoit aucun accès à l’espace. Pour renouveler une invitation expirée, annuler puis recommencer.
+
+Un **invité** n’accède qu’aux canaux auxquels un responsable l’ajoute, même pour les canaux publics. Il ne peut ni rejoindre seul un canal, ni en créer un, ni devenir gestionnaire ou propriétaire, ni participer à un direct. Son annuaire et les avatars accessibles sont limités à lui-même et aux personnes avec lesquelles il partage une conversation. Les droits de publication du canal restent applicables.
+
+### Profil et accès
+
+- `PATCH /profile` : `{"display_name":"Alex","status":"En réunion"}` ; au moins un champ. Nom non vide de 100 caractères maximum, statut libre de 120 caractères maximum, `""` pour l’effacer. Profil commun aux espaces de cette organisation, pas de présence déduite.
+- `PUT /profile/avatar` : corps `application/octet-stream`, exactement 64 × 64 pixels RGBA8 bruts (16 384 octets, lignes de haut en bas). Le client décode et recadre localement. `DELETE /profile/avatar` retire l’avatar. `GET /members/{principal}/avatar` renvoie les octets ou `404`. Aucun lien externe ni décodeur d’image côté serveur.
+- `PATCH /members/{principal}/access` : propriétaire de l’organisation uniquement. `{"action":"admin"}` ou `member` modifie le rôle dans **toute l’organisation**. `suspend` retire les participations et le rôle administrateur. `reactivate` rétablit le rôle membre et les espaces encore accordés, pas les anciens directs ni les participations privées. Le compte global et les autres organisations restent indépendants. Ni auto-modification ni modification d’un propriétaire. Transférer les canaux avant une suspension planifiée.
+- `GET /suspended` : personnes suspendues encore rattachées à l’espace. `GET /team-events?before={id}` : 50 derniers événements de gestion de l’équipe, ordre décroissant, curseur exclusif. L’événement indique l’acteur local, l’action, la cible et l’horodatage, jamais les secrets ni les messages. Portée : espace dans lequel la commande a été exécutée ; ce n’est pas un journal de toutes les actions de la plateforme.
+
 ## Accès d’équipe et messages directs
 
 Pour **un nouvel utilisateur uniquement**, l’opérateur prépare un compte en attente. Remplacer les paramètres par les deux UUID du premier amorçage et le nom professionnel vérifié :
@@ -204,7 +225,7 @@ Préfixe `/v1/organizations/{org}/workspaces/{workspace}`. Les commandes de gest
 
 | Route | Autorisation |
 |---|---|
-| `GET /members` | Membres actifs de cet espace : identité locale, rôle, nom, indicateur `self`. Aucune liaison de compte global exposée. |
+| `GET /members` | Membres actifs visibles dans cet espace : identité locale, rôle, nom, `self`, `guest`, `status`, `has_avatar`. Aucune liaison de compte global exposée. |
 | `POST /members/{principal}/approve` | Administrateur ou propriétaire ; `{ "account_id": "…" }` vérifié, après première connexion du destinataire. |
 | `DELETE /members/{principal}` | Révoque un membre ordinaire de l’espace, pas son compte global. |
 | `PUT` ou `DELETE /channels/{channel}/members/{principal}` | Propriétaire ou gestionnaire participant. Un gestionnaire ne peut retirer ni le propriétaire, ni un autre gestionnaire, ni un agent. L’ajout donne accès à l’historique ; le retrait d’un canal public ne supprime pas sa visibilité. |

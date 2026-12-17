@@ -12,6 +12,7 @@ mod imports;
 mod index;
 mod members;
 mod missions;
+mod team;
 mod tools;
 pub(super) use members::workspaces;
 
@@ -25,6 +26,7 @@ pub(super) fn routes() -> Router<App> {
         .merge(members::routes())
         .merge(missions::routes())
         .merge(tools::routes())
+        .merge(team::routes())
         .route("/search", post(search))
         .route("/inbox", get(inbox))
         .route("/channels/{channel}/export", post(export))

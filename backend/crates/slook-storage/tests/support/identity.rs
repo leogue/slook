@@ -19,6 +19,39 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use url::Url;
 
 const ORIGIN: &str = "https://login.example.com";
+
+async fn invited_passkey(
+    store: &IdentityStore,
+    admin: &slook_storage::messaging::Workspace<'_>,
+    app: &sqlx::PgPool,
+    key: slook_domain::ids::WorkspaceKey,
+) {
+    let (principal, code) = admin.invite("New guest", true).await.unwrap();
+    assert!(store.authenticate(&code).await.is_err());
+    let (options, pending) = store
+        .start_enrollment(Authorization::FirstKey(&code))
+        .await
+        .unwrap();
+    let mut guest = device();
+    store
+        .finish_enrollment(pending, &register(&mut guest, options).await)
+        .await
+        .unwrap();
+    assert!(
+        store
+            .start_enrollment(Authorization::FirstKey(&code))
+            .await
+            .is_err()
+    );
+    let token = login(store, &mut guest, None).await.unwrap();
+    let account = store.authenticate(&token).await.unwrap();
+    let invited = slook_storage::messaging::Workspace::new(app, account, key);
+    assert!(invited.members().await.is_err());
+    admin.approve(principal, account.into()).await.unwrap();
+    assert_eq!(invited.members().await.unwrap().len(), 1);
+    admin.revoke(principal).await.unwrap();
+    assert!(invited.members().await.is_err());
+}
 struct User;
 #[async_trait::async_trait]
 impl UserValidationMethod for User {
@@ -221,6 +254,7 @@ async fn registration_login_rotation_and_revocation() {
     assert!(admin.share_workspace(destination, principal).await.is_err());
     assert!(member.members().await.is_err());
     assert_eq!(store.authenticate(&guest_token).await, Ok(guest_id));
+    Box::pin(invited_passkey(&store, &admin, &app, key)).await;
     let rotated = login(&store, &mut device_a, Some(&session)).await.unwrap();
     assert_eq!(store.authenticate(&session).await, Err(Error::Denied));
     assert_eq!(
