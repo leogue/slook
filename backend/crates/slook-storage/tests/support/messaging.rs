@@ -323,6 +323,85 @@ async fn posts_replies_revisions_and_revocation() {
         alice.messages(private, 0, None, None).await,
         Err(Error::Invisible)
     );
+    let plan = serde_json::json!({"version":1,"users":{"UA":false,"UB":true},"channels":{"CA":"Demo"},"messages":[
+        {"channel":"CA","user":"UB","ts":"1700000000.000002","root":"1700000000.000001","text":"reply"},
+        {"channel":"CA","user":"UA","ts":"1700000000.000001","root":"1700000000.000001","text":"root"}],"skipped_events":0});
+    let staged = other.stage_slack("TA", &plan).await.unwrap();
+    let id = serde_json::from_value(staged["id"].clone()).unwrap();
+    let digest = staged["sha256"].as_str().unwrap();
+    let mut tx = scope(&owner, B, HUMAN).await;
+    sqlx::query("UPDATE slook.workspace_membership SET state='revoked' WHERE principal_id=$1")
+        .bind(ACTOR)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(other.slack_batch(id, false).await, Err(Error::Invisible));
+    assert_eq!(
+        other.publish_slack(id, "TA", digest).await,
+        Err(Error::Invisible)
+    );
+    let mut tx = scope(&owner, B, HUMAN).await;
+    sqlx::query("UPDATE slook.workspace_membership SET state='active' WHERE principal_id=$1")
+        .bind(ACTOR)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        alice.publish_slack(id, "TA", digest).await,
+        Err(Error::Invisible)
+    );
+    assert_eq!(
+        other.publish_slack(id, "TB", digest).await,
+        Err(Error::Stale)
+    );
+    assert_eq!(
+        other.publish_slack(id, "TA", &"0".repeat(64)).await,
+        Err(Error::Stale)
+    );
+    assert!(other.channels().await.unwrap().is_empty());
+    let replica = Workspace::new(&app2, HUMAN.try_into().unwrap(), workspace(B));
+    let (a, b) = tokio::join!(
+        other.publish_slack(id, "TA", digest),
+        replica.publish_slack(id, "TA", digest)
+    );
+    let published = a.unwrap();
+    assert_eq!(published, b.unwrap());
+    assert_eq!(published["messages"], 2);
+    assert_eq!(other.slack_batch(id, false).await, Err(Error::Invisible));
+    let channels = other.channels().await.unwrap();
+    assert_eq!(channels.len(), 1);
+    assert_eq!(channels[0]["kind"], "private_channel");
+    assert_eq!(channels[0]["read_seq"], 2);
+    let c = serde_json::from_value(channels[0]["id"].clone()).unwrap();
+    let messages = other.messages(c, 0, None, None).await.unwrap();
+    assert_eq!(messages[0]["text"], "root");
+    assert_eq!(messages[0]["thread_id"], messages[1]["thread_id"]);
+    assert_ne!(messages[0]["author_id"], messages[1]["author_id"]);
+    assert_eq!(other.changes(c, 0).await.unwrap().len(), 2);
+    assert_eq!(
+        alice.messages(c, 0, None, None).await,
+        Err(Error::Invisible)
+    );
+    let mut tx = scope(&owner, B, HUMAN).await;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM slook.outbox")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM slook.principal WHERE state='historical' AND account_id IS NULL"
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap(),
+        2
+    );
+    tx.commit().await.unwrap();
     assert_ne!(alice.direct(&[key(10)]).await.unwrap(), direct);
     assert_eq!(
         alice.messages(direct, 0, None, None).await,

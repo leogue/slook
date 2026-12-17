@@ -9,7 +9,7 @@ Plateforme de collaboration pour les équipes qui souhaitent quitter Slack sans 
 - `slook-storage` vérifie l’accès aux espaces dans PostgreSQL.
 - `slook-auth` vérifie en mémoire l’enregistrement et l’authentification par [passkey](docs/passkeys.md), sans délivrer de session.
 
-- `slook-server` expose l’[API HTTP et WebSocket locale](docs/api.md) : passkeys, membres, canaux, directs, fils, réactions, non-lus et recherche. La [recherche hybride](docs/search.md) requiert des vecteurs fournis séparément. Un ZIP Slack compatible peut être [préparé en base](docs/migration/contract.md) sans publication.
+- `slook-server` expose l’[API HTTP et WebSocket locale](docs/api.md) : passkeys, membres, canaux, directs, fils, réactions, non-lus et recherche. La [recherche hybride](docs/search.md) requiert des vecteurs fournis séparément. Un ZIP Slack compatible peut être [préparé puis publié](docs/migration/contract.md) en canaux privés dans une organisation vide, avec texte et fils uniquement.
 
 ## Démarrage avec Docker Compose
 

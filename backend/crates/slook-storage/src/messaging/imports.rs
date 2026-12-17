@@ -34,6 +34,36 @@ impl Workspace<'_> {
         tx.commit().await?;
         Ok(result)
     }
+    pub async fn publish_slack(&self, batch: Uuid, team: &str, expected: &str) -> Result<Value> {
+        if team.len() > 64
+            || !team.bytes().all(|b| b.is_ascii_alphanumeric())
+            || expected.len() != 64
+            || !expected.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(Error::Invalid);
+        }
+        let mut tx = self.transaction().await?;
+        let run = |ids: Option<Vec<Uuid>>| {
+            sqlx::query_scalar::<_, Value>("SELECT slook.publish_slack($1,$2,$3,$4,$5,$6)")
+                .bind(self.org())
+                .bind(self.id())
+                .bind(batch)
+                .bind(team)
+                .bind(expected)
+                .bind(ids)
+        };
+        let mut result = run(None).fetch_one(&mut *tx).await?;
+        if let Some(count) = result.get("required") {
+            let count = count
+                .as_u64()
+                .filter(|n| (1..=40_000).contains(n))
+                .ok_or(Error::Invalid)?;
+            let ids = (0..count).map(|_| Uuid::now_v7()).collect();
+            result = run(Some(ids)).fetch_one(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(result)
+    }
     pub async fn slack_batch(&self, batch: Uuid, discard: bool) -> Result<Value> {
         let mut tx = self.transaction().await?;
         let result = sqlx::query_scalar("SELECT slook.slack_batch($1,$2,$3,NULL,NULL,NULL,$4)")

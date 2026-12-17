@@ -35,6 +35,12 @@ L’[API](../api.md) accepte un sous-ensemble plus strict que l’inspecteur. Un
 
 `users.json` et `channels.json` sont nécessaires. Refus des index privés, du manifeste non vérifiable, des canaux déclarés partagés ou privés, des auteurs inconnus, des racines manquantes et des modifications ou suppressions système. Les timestamps `10 chiffres.6 chiffres` restent des chaînes. Les événements administratifs pris en charge sont comptés mais pas convertis. Seuls les identifiants, indicateurs de bot, noms de canaux, textes de repli et relations de fils sont préparés. Profils, membres, blocs, réactions et fichiers ne sont pas repris. Ce n’est pas une migration exhaustive. Les textes et identifiants conservés restent confidentiels ; supprimer explicitement les lots abandonnés.
 
+## Publication initiale v1
+
+Après [confirmation explicite](../api.md), une transaction verrouille l’organisation, vérifie le propriétaire, le lot, l’équipe, l’empreinte et l’absence de toute conversation dans l’organisation. Les canaux deviennent privés, avec un seul participant initial. Ne partager l’historique qu’après validation des droits des destinataires. Les profils historiques restent sans compte ni adhésion. Le pilote crée les fils, ordonne les messages selon `ts` à la microseconde et initialise le curseur du propriétaire en fin d’historique. Aucun événement de livraison n’est émis. Le journal de synchronisation reste consultable avec les droits courants.
+
+La publication consomme le lot et conserve un reçu permettant de rejouer la même confirmation sans doublon. Une seule publication est possible par organisation. Pas de rapprochement ultérieur des profils ni de conservation des références `bot_id` et `app_id` après publication. Les enrichissements, modifications incrémentales et règles de conflit ci-dessous restent une cible.
+
 ### Cible au-delà de cette version
 
 ## Traitement des entrées

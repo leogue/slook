@@ -40,6 +40,16 @@ async ([org, workspace, code, archive]) => {
     check((await request('GET', `${spaces}/${research.id}/channels`)).length === 0, 'not published');
     await request('DELETE', `${staging}/${staged.id}`);
     await request('GET', `${staging}/${staged.id}`, undefined, 404);
+    const confirmed = await upload();
+    const publish = `${staging}/${confirmed.id}/publish`;
+    const approval = { team_id: 'T1', sha256: confirmed.sha256, accept_text_only: true };
+    await request('POST', publish, { ...approval, accept_text_only: false }, 422);
+    check((await request('POST', publish, approval)).state === 'published', 'publication');
+    check((await request('POST', publish, approval)).messages === 1, 'publication replay');
+    const [imported] = await request('GET', `${spaces}/${research.id}/channels`);
+    check(imported.kind === 'private_channel' && imported.read_seq === 1, 'private import');
+    const [historical] = await request('GET', `${spaces}/${research.id}/channels/${imported.id}/messages`);
+    check(historical.text === 'Synthetic history', 'historical text');
     check((await request('GET', spaces)).length === 2, 'workspace list');
     const channel = await request('POST', base + '/channels', { title: 'Test', private: true }, 201);
     const path = `${base}/channels/${channel.id}`;
