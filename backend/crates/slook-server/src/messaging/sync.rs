@@ -1,6 +1,6 @@
 use super::{
-    Api, App, HeaderMap, Json, Path, Query, Router, State, StatusCode, Uuid, Value, get, scope,
-    status,
+    Api, App, HeaderMap, Json, Path, Query, Router, State, StatusCode, Uuid, Value, every, get,
+    scope, status,
 };
 use serde::{Deserialize, Deserializer};
 use slook_storage::messaging::sync::{Preferences, QuietHours};
@@ -30,9 +30,9 @@ async fn presence(
     State(app): State<App>,
     headers: HeaderMap,
     Path((o, w)): Path<(Uuid, Uuid)>,
-) -> Api<Json<Vec<Value>>> {
+) -> Api<Json<Value>> {
     let ws = scope(&app, &headers, o, w).await?;
-    Ok(Json(crate::live::presence(&app, &ws, (o, w)).await?))
+    Ok(every(crate::live::presence(&app, &ws, (o, w)).await?))
 }
 async fn preferences(
     State(app): State<App>,

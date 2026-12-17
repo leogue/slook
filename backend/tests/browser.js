@@ -6,7 +6,10 @@ async ([org, workspace, code, archive, pdf]) => {
             body: JSON.stringify(body),
         });
         check(response.status === expected, `${method} ${url}: ${response.status}`);
-        if (response.ok && expected !== 204) return response.json();
+        if (!response.ok || expected === 204) return;
+        const result = await response.json();
+        // Collections share one envelope; contract.py checks it on every exchange.
+        return 'next' in result ? result.items : result;
     }
     const auth = (path, body, status) => request('POST', '/v1/auth/' + path, body, status);
     const registration = await auth('register/start', { enrollment: code });
@@ -242,7 +245,7 @@ async ([org, workspace, code, archive, pdf]) => {
     await request('DELETE', team, undefined, 204);
     check(!(await request('GET', grants)).length, 'grant cleanup');
     const keys = await request('GET', '/v1/me/passkeys');
-    await request('DELETE', '/v1/me/passkeys/' + keys.ids[0], undefined, 409);
+    await request('DELETE', '/v1/me/passkeys/' + keys[0].id, undefined, 409);
     await auth('logout', {}, 204);
     await request('GET', '/v1/me', undefined, 401);
     await waitFor(() => socket.readyState === WebSocket.CLOSED, 'socket after logout', 400);

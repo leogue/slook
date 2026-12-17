@@ -29,6 +29,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
+Contrat : toute route ajoutée ou modifiée met à jour `backend/openapi.json`, puis `pnpm generate`, `pnpm check` et `pnpm test` depuis `clients/typescript/`.
+
 Versionner `Cargo.lock` pour l’application. Si SQL ou les accès aux données changent, exécuter `sh backend/test-postgres.sh` (Docker, tests distincts de `cargo test`). Tester les migrations sur une base jetable vide et depuis la version précédente, avec un rôle applicatif non propriétaire pour les tests d’isolation. Jamais de migration sur une base réelle sans accord.
 
 Dans le bilan, lister les fichiers importants, vérifications exécutées et limites. Signaler explicitement tout test non exécuté et pourquoi.

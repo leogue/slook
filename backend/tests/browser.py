@@ -10,6 +10,7 @@ import time
 
 from playwright.sync_api import sync_playwright
 
+import contract
 import multiuser
 
 
@@ -102,9 +103,13 @@ def run():
             route.continue_()
 
         page.route('**/messages/*/file', interrupt_upload, times=1)
+        page.evaluate(contract.RECORDER)
         page.evaluate(pathlib.Path(__file__).with_name('browser.js').read_text(), args)
-        multiuser.run(browser, ORIGIN, page, *args[:2])
+        seen = contract.verify(page)
+        seen |= multiuser.run(browser, ORIGIN, page, *args[:2])
         browser.close()
+        names = {op['operationId'] for ops in contract.SPEC['paths'].values() for op in ops.values()}
+        print(f'Contract: {len(seen)} of {len(names)} operations exercised. Not covered: {sorted(names - seen)}')
         if not outage_observed:
             raise RuntimeError('Missing S3 interruption test')
         print('PASS: Chrome WebAuthn, simultaneous users, messaging, RustFS outage/recovery, PDFium, synthetic embeddings, WebSocket and logout')

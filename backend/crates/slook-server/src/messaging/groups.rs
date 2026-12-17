@@ -1,5 +1,5 @@
 use super::{
-    Api, App, HeaderMap, Json, Path, Router, State, StatusCode, Uuid, Value, get, json,
+    Api, App, HeaderMap, Json, Path, Router, State, StatusCode, Uuid, Value, every, get, json,
     members::recent, patch, scope, status,
 };
 use axum::{http::Method, routing::put};
@@ -35,8 +35,8 @@ async fn list(
     State(app): State<App>,
     headers: HeaderMap,
     Path((o, w)): Path<(Uuid, Uuid)>,
-) -> Api<Json<Vec<Value>>> {
-    Ok(Json(
+) -> Api<Json<Value>> {
+    Ok(every(
         scope(&app, &headers, o, w)
             .await?
             .groups()
@@ -105,8 +105,8 @@ async fn permissions(
     State(app): State<App>,
     headers: HeaderMap,
     Path((o, w, c)): Path<(Uuid, Uuid, Uuid)>,
-) -> Api<Json<Vec<Value>>> {
-    Ok(Json(
+) -> Api<Json<Value>> {
+    Ok(every(
         scope(&app, &headers, o, w)
             .await?
             .group_permissions(c)

@@ -1,6 +1,6 @@
 use super::{
     Api, App, Deserialize, HeaderMap, Json, MessageTarget, Path, Query, Reaction, Router, State,
-    StatusCode, Target, Uuid, Value, get, json, scope, status,
+    StatusCode, Target, Uuid, Value, get, json, page, scope, status,
 };
 use axum::{http::Method, routing::put};
 use slook_storage::messaging::tools::Mark;
@@ -60,12 +60,14 @@ pub(super) async fn reactors(
     headers: HeaderMap,
     Path(t): Path<Reaction>,
     Query(q): Query<After>,
-) -> Api<Json<Vec<Value>>> {
+) -> Api<Json<Value>> {
     let ws = scope(&app, &headers, t.org, t.workspace).await?;
-    Ok(Json(
+    Ok(page(
         ws.reactors(t.channel, t.message, &t.emoji, q.after)
             .await
             .map_err(status)?,
+        100,
+        "principal_id",
     ))
 }
 async fn edits(
@@ -73,12 +75,14 @@ async fn edits(
     headers: HeaderMap,
     Path(t): Path<MessageTarget>,
     Query(q): Query<Version>,
-) -> Api<Json<Vec<Value>>> {
+) -> Api<Json<Value>> {
     let ws = scope(&app, &headers, t.org, t.workspace).await?;
-    Ok(Json(
+    Ok(page(
         ws.edits(t.channel, t.message, q.before)
             .await
             .map_err(status)?,
+        25,
+        "version",
     ))
 }
 async fn save(
@@ -111,10 +115,12 @@ async fn pins(
     headers: HeaderMap,
     Path(t): Path<Target>,
     Query(q): Query<Before>,
-) -> Api<Json<Vec<Value>>> {
+) -> Api<Json<Value>> {
     let ws = scope(&app, &headers, t.org, t.workspace).await?;
-    Ok(Json(
+    Ok(page(
         ws.marks(Some(t.channel), q.before).await.map_err(status)?,
+        50,
+        "id",
     ))
 }
 async fn saved(
@@ -122,9 +128,13 @@ async fn saved(
     headers: HeaderMap,
     Path((org, w)): Path<(Uuid, Uuid)>,
     Query(q): Query<Before>,
-) -> Api<Json<Vec<Value>>> {
+) -> Api<Json<Value>> {
     let ws = scope(&app, &headers, org, w).await?;
-    Ok(Json(ws.marks(None, q.before).await.map_err(status)?))
+    Ok(page(
+        ws.marks(None, q.before).await.map_err(status)?,
+        50,
+        "id",
+    ))
 }
 async fn thread(
     State(app): State<App>,
@@ -152,9 +162,13 @@ async fn following(
     headers: HeaderMap,
     Path((org, w)): Path<(Uuid, Uuid)>,
     Query(q): Query<Before>,
-) -> Api<Json<Vec<Value>>> {
+) -> Api<Json<Value>> {
     let ws = scope(&app, &headers, org, w).await?;
-    Ok(Json(ws.following(q.before).await.map_err(status)?))
+    Ok(page(
+        ws.following(q.before).await.map_err(status)?,
+        50,
+        "message_id",
+    ))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

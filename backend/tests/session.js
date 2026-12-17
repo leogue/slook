@@ -36,11 +36,11 @@
     }
     const send = (channel, text, extra = {}, status = 201) => call('POST', `${t.base}/channels/${channel}/messages`,
         { text, ...extra }, status, { 'Idempotency-Key': crypto.randomUUID() });
-    const t = { check, pause, until, raw, call, register, login, send, frames: [], socket: null, cursor: 0 };
+    const t = { check, pause, until, raw, call, register, login, send, frames: [], events: [], socket: null, cursor: 0 };
     t.connect = async () => {
         const socket = new WebSocket(`wss://${location.host}${t.base}/live`);
         t.socket = socket;
-        socket.onmessage = ({ data }) => t.frames.push(JSON.parse(data));
+        socket.onmessage = ({ data }) => { const frame = JSON.parse(data); t.frames.push(frame); t.events.push(frame); };
         const ready = await t.frame({ type: 'ready' });
         t.me = ready.principal_id;
         t.cursor = ready.cursor;

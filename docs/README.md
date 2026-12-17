@@ -12,6 +12,7 @@ Point de départ : [README du projet](../README.md). Sauf indication explicite, 
 | Comment tester le schéma et l’isolation PostgreSQL ? | [Migrations, RLS et rôles](postgres.md) |
 | Que vérifie WebAuthn avant la création d’une session ? | [Passkeys et menaces](passkeys.md) |
 | Comment démarrer le serveur et utiliser ses routes ? | [API locale](api.md) |
+| Quel est le contrat exact de chaque route ? Comment l’appeler en TypeScript ? | [OpenAPI](../backend/openapi.json), [erreurs et collections](api.md#contrat-v1), [client](../clients/typescript/README.md) |
 | Comment reprendre après une coupure et synchroniser plusieurs appareils ? | [Synchronisation de l’espace](api.md#synchronisation-de-lespace-présence-et-frappe) |
 | Comment récupérer les messages et pièces jointes accessibles ? | [Export JSONL par conversation](api.md#export-jsonl-dune-conversation) |
 | Comment sont enregistrées les clés et révoquées les sessions ? | [Identité persistante](sessions.md) |

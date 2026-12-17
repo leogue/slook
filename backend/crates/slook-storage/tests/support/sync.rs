@@ -1,6 +1,7 @@
 use super::{A, ACTOR, B, Error, HUMAN, OTHER, WORKSPACE, Workspace, key, scope, setup, workspace};
 use serde_json::{Value, json};
 use slook_storage::messaging::{
+    Position,
     sync::{Alerts, Preferences, QuietHours},
     team::Profile,
     tools::{Extras, Mark},
@@ -126,6 +127,25 @@ async fn catch_up_preferences_and_presence() {
     slow.commit().await.unwrap();
     let after = bob.sync(cursor(&during), None).await.unwrap();
     assert_eq!(kinds(&after, key(599)), ["saved"]);
+
+    // Newest messages first, without changing access rules.
+    let newest = bob
+        .history(private, Position::Before(2), None, None)
+        .await
+        .unwrap();
+    assert_eq!((newest.len(), &newest[0]["seq"]), (1, &json!(1)));
+    assert!(
+        bob.history(private, Position::Before(1), None, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        other
+            .history(private, Position::Before(9), None, None)
+            .await,
+        Err(Error::Invisible)
+    );
 
     // Notification choices. Named mentions and directs are never filtered.
     let reasons = async || -> Vec<String> {
@@ -344,6 +364,10 @@ async fn catch_up_preferences_and_presence() {
     );
     assert!(kinds(&lost, private).contains(&"channel".into()));
     assert!(bob.participates(&[private]).await.unwrap().is_empty());
+    assert_eq!(
+        bob.history(private, Position::Before(9), None, None).await,
+        Err(Error::Invisible)
+    );
     assert_eq!(bob.may_type(private, None).await, Ok(false));
     assert_eq!(
         bob.organize(private, None, None, Some(Alerts::All)).await,

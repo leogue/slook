@@ -13,7 +13,35 @@ La première commande crée une base locale dédiée, exécute les migrations pu
 
 ## Contrat v1
 
-Pas de frontend fourni. Les clients doivent être servis sur la même origine HTTPS. Mutations : en-tête `Origin` exact obligatoire. Corps JSON, limite 64 Kio. Cookies `__Host-slook-flow` et `__Host-slook` Secure, HttpOnly, SameSite=Strict, Path=/ ; le navigateur les gère. Aucun jeton de session dans le JSON. Les erreurs ne reflètent pas les données reçues. Clés et sessions : voir [cycle de vie](sessions.md).
+[`backend/openapi.json`](../backend/openapi.json) décrit toutes les routes, entrées, réponses et erreurs (OpenAPI 3.1), ainsi que les messages WebSocket (`LiveEvent`, `LiveCommand`). Un test Rust échoue si une route du serveur manque au contrat, ou l’inverse. Le test Chrome compare les échanges réels aux schémas. Les types et appels TypeScript en sont [générés](../clients/typescript/README.md). Cette page explique les règles métier.
+
+Les clients doivent être servis sur la même origine HTTPS. Mutations : en-tête `Origin` exact obligatoire. Corps JSON, limite 64 Kio. Cookies `__Host-slook-flow` et `__Host-slook` Secure, HttpOnly, SameSite=Strict, Path=/ ; le navigateur les gère. Aucun jeton de session dans le JSON. Clés et sessions : voir [cycle de vie](sessions.md).
+
+### Erreurs
+
+Toute erreur renvoie `application/problem+json`, sans reprendre les données reçues ni un diagnostic interne :
+
+```json
+{ "title": "Precondition Failed", "status": 412, "code": "version_mismatch" }
+```
+
+| Statut | `code` | Réaction du client |
+|---|---|---|
+| 400, 415, 422 | `invalid_request`, `unsupported_media_type`, `invalid_content` | Corriger la requête. |
+| 401 | `unauthenticated` | Se connecter par passkey. |
+| 403 | `recent_authentication_required` | Session valide mais connexion de plus de cinq minutes : refaire la connexion, puis relancer l’action. |
+| 403 | `origin_denied` | Origine absente ou différente, pour une mutation ou un WebSocket. |
+| 404 | `not_found` | Absent ou inaccessible, sans distinction. |
+| 409 | `conflict` | État incompatible ou clé d’idempotence déjà utilisée pour un autre contenu. |
+| 410 | `cursor_expired` | Repartir sans curseur. |
+| 412, 428 | `version_mismatch`, `precondition_required` | Relire, puis renvoyer avec la version courante. |
+| 429, 503 | `too_many_requests`, `unavailable` | Réessayer plus tard, avec la même clé d’idempotence. |
+
+### Collections
+
+Toute liste renvoie `{ "items": […], "next": … }`. `next` est `null` à la fin ; sinon, le renvoyer tel quel dans `after` (ordre croissant) ou `before` (ordre décroissant) selon la route, avec les mêmes filtres. Les curseurs sont exclusifs. Une page pleine peut être suivie d’une page vide. Les listes sans paramètre de curseur tiennent en une réponse et renvoient toujours `next: null`. L’export conserve son format JSONL.
+
+### Identité
 
 | Méthode et route | Entrée et résultat |
 |---|---|
@@ -23,7 +51,7 @@ Pas de frontend fourni. Les clients doivent être servis sur la même origine HT
 | `POST /v1/auth/login/start` | `{}` ; options de connexion sans identifiant. |
 | `POST /v1/auth/login/finish` | Assertion `PublicKeyCredential.toJSON()` ; 204 et nouvelle session. |
 | `GET /v1/me` | Compte courant, jamais un rôle global. |
-| `GET /v1/me/passkeys` | Liste des ID internes des clés actives. |
+| `GET /v1/me/passkeys` | Clés actives : `id` interne seulement. |
 | `GET /v1/me/sessions` | Session récente ; jusqu’à 100 sessions actives du compte pour ce RP, session courante en premier. Identifiant de gestion aléatoire, `current`, clé interne et dates seulement. |
 | `DELETE /v1/me/sessions/{id}` | Session récente ; révoque une autre session active du même compte, sans retirer sa clé. Pour la session courante utiliser `logout`. |
 | `GET /v1/me/security-events` | Session récente ; 50 derniers événements de sécurité du compte, type et horodatage uniquement. |
@@ -35,14 +63,14 @@ Le client convertit `publicKey` avec `PublicKeyCredential.parseCreationOptionsFr
 
 ## Messagerie texte
 
-Préfixe : `/v1/organizations/{org}/workspaces/{workspace}/channels`. Les identifiants sont des UUID. L’API utilise la session, jamais un champ `author_id` fourni par le client. Les listes renvoient des tableaux JSON.
+Préfixe : `/v1/organizations/{org}/workspaces/{workspace}/channels`. Les identifiants sont des UUID. L’API utilise la session, jamais un champ `author_id` fourni par le client. Listes au format des [collections](#collections).
 
 | Méthode et suffixe | Contrat |
 |---|---|
 | `GET` / `POST` sur le préfixe | Canaux visibles / création avec `{ "title": "Produit", "private": true }` ; le créateur devient participant. |
 | `POST /{channel}/join` | Rejoindre un canal public de son espace. Pas d’auto-adhésion privée. |
 | `POST /{channel}/messages` | `{ "text": "Bonjour", "thread_id": null }` ; `Idempotency-Key` UUID obligatoire. Omettre le fil ou fournir son ID pour répondre. Même clé et contenu : même ID ; contenu différent : 409. Maximum 16 Kio UTF-8. |
-| `GET /{channel}/messages` | Filtre facultatif `thread_id`, recherche lexicale `q`, pagination `after` exclusive sur `seq`, ordre croissant, maximum 100 messages. |
+| `GET /{channel}/messages` | Filtre facultatif `thread_id`, recherche lexicale `q`, 100 messages par page. `after` sur `seq` : ordre croissant (défaut, depuis 0). `before` : du plus récent au plus ancien ; partir de `last_seq` + 1 pour ouvrir un canal sur ses derniers messages. Les deux ensemble : 422. |
 | `PATCH /{channel}/messages/{message}` | `{ "text": "Correction" }`, auteur uniquement. `If-Match: "1"` pour modifier la version 1. Version périmée : 412, absente : 428. |
 | `DELETE /{channel}/messages/{message}` | Même précondition. Remplace le corps par `null` sans supprimer le fil ni ses réponses. |
 | `GET /{channel}/changes?after=0` | 100 changements au maximum. Reprendre après le dernier `seq` du flux, distinct du curseur d’historique. `version` est la version de l’événement ; `current_version` et `text` reflètent l’état courant. |
@@ -131,7 +159,7 @@ Quand un résultat de `POST …/search` ou `GET …/file/{file}/similar` provien
 
 `GET /v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file/{file}/similar` prend comme référence une image déjà indexée. Jusqu’à 25 autres messages visibles de cet espace sont classés par proximité cosinus avec leur meilleure projection de même génération. `matched_on` indique `text` ou `image` ; `file_id` désigne le fichier correspondant si une image a été retenue. Un résultat est un voisin, pas une preuve de correspondance.
 
-La référence et les résultats sont filtrés dans un même instantané PostgreSQL. Ni lecture S3 ni nouvel appel au modèle. Référence inaccessible, supprimée ou non indexée : `404`. Aucun voisin accessible : `[]`.
+La référence et les résultats sont filtrés dans un même instantané PostgreSQL. Ni lecture S3 ni nouvel appel au modèle. Référence inaccessible, supprimée ou non indexée : `404`. Aucun voisin accessible : `items` vide.
 
 ## Lecture et sourdine
 

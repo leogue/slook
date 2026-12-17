@@ -9,7 +9,6 @@ use axum::{
         MatchedPath, RawPathParams, Request,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
-    http::header,
     middleware::Next,
 };
 use serde::Deserialize;
@@ -224,10 +223,6 @@ async fn head(app: &App, token: &Token, (org, id, channel): Channel) -> Api<i64>
         .map_err(|_| StatusCode::NOT_FOUND)
 }
 fn handshake(app: &App, headers: &HeaderMap) -> Api<(Token, tokio::sync::OwnedSemaphorePermit)> {
-    // Unlike ordinary GETs, the WebSocket handshake requires browser Origin.
-    if !headers.contains_key(header::ORIGIN) {
-        return Err(StatusCode::FORBIDDEN);
-    }
     let token = session(headers)?;
     let permit = app
         .live

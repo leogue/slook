@@ -51,6 +51,13 @@ impl From<sqlx::Error> for Error {
     }
 }
 
+/// Exclusive bound. `Before` returns the newest messages first.
+#[derive(Debug, Clone, Copy)]
+pub enum Position {
+    After(i64),
+    Before(i64),
+}
+
 /// The HTTP layer supplies typed targets, never a principal, membership or author.
 pub struct Workspace<'a> {
     pool: &'a PgPool,
@@ -501,20 +508,47 @@ impl<'a> Workspace<'a> {
         thread: Option<Uuid>,
         query: Option<&str>,
     ) -> Result<Vec<Value>> {
-        if after < 0
+        self.history(channel, Position::After(after), thread, query)
+            .await
+    }
+
+    pub async fn history(
+        &self,
+        channel: Uuid,
+        position: Position,
+        thread: Option<Uuid>,
+        query: Option<&str>,
+    ) -> Result<Vec<Value>> {
+        // Two static statements: each direction keeps its index order.
+        macro_rules! select {
+            ($order:literal) => {
+                concat!("SELECT jsonb_build_object('id',id,'thread_id',thread_id,'author_id',author_id,
+            'text',body,'version',version,'seq',seq,'created_at',created_at,'reactions',slook.reactions(org_id,conversation_id,id),
+            'attachment',slook.document(org_id,conversation_id,id),'file',slook.file_info(org_id,conversation_id,id)) || slook.message_tools(org_id,conversation_id,id)
+            FROM slook.message WHERE org_id=$1 AND conversation_id=$2
+            AND ($4::uuid IS NULL OR thread_id=$4)
+            AND ($5::text IS NULL OR search_vector @@ plainto_tsquery('simple',$5)) AND ", $order, " LIMIT 100")
+            };
+        }
+        let (seq, statement) = match position {
+            Position::After(seq) => (seq, select!("seq>$3 ORDER BY seq")),
+            Position::Before(seq) => (seq, select!("seq<$3 ORDER BY seq DESC")),
+        };
+        if seq < 0
             || query.is_some_and(|s| s.trim().is_empty() || s.len() > 256 || s.contains('\0'))
         {
             return Err(Error::Invalid);
         }
         let mut tx = self.transaction().await?;
         self.conversation(&mut tx, channel).await?;
-        let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'thread_id',thread_id,'author_id',author_id,
-            'text',body,'version',version,'seq',seq,'created_at',created_at,'reactions',slook.reactions(org_id,conversation_id,id),
-            'attachment',slook.document(org_id,conversation_id,id),'file',slook.file_info(org_id,conversation_id,id)) || slook.message_tools(org_id,conversation_id,id)
-            FROM slook.message WHERE org_id=$1 AND conversation_id=$2 AND seq>$3
-            AND ($4::uuid IS NULL OR thread_id=$4)
-            AND ($5::text IS NULL OR search_vector @@ plainto_tsquery('simple',$5)) ORDER BY seq LIMIT 100")
-            .bind(self.org()).bind(channel).bind(after).bind(thread).bind(query).fetch_all(&mut *tx).await?;
+        let rows = sqlx::query_scalar(statement)
+            .bind(self.org())
+            .bind(channel)
+            .bind(seq)
+            .bind(thread)
+            .bind(query)
+            .fetch_all(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(rows)
     }
