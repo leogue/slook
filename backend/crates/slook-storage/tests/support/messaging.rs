@@ -899,7 +899,52 @@ async fn posts_replies_revisions_and_revocation() {
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0]["id"], candidate.to_string());
     assert_eq!(hits[0]["matched_on"], "text");
+    alice
+        .project(hidden, candidate, (1, 0), None, None)
+        .await
+        .unwrap();
+    let Reservation::Pending(document) = alice
+        .reserve_file(hidden, candidate, 5, &[4; 32])
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    alice
+        .finish_file(hidden, candidate, document, false)
+        .await
+        .unwrap();
+    alice
+        .project_pdf(hidden, candidate, (1, 1), document, generation, &pdf)
+        .await
+        .unwrap();
+    let hits = bob.similar(photos, source, image).await.unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0]["page"], 1);
+    assert_eq!(hits[0]["file_id"], document.to_string());
+    assert_eq!(
+        other.similar(photos, source, image).await,
+        Err(Error::Invisible)
+    );
     alice.channel_member(hidden, key(10), false).await.unwrap();
+    assert!(bob.similar(photos, source, image).await.unwrap().is_empty());
+    alice
+        .revise(hidden, candidate, 1, Some("updated"))
+        .await
+        .unwrap();
+    assert!(
+        alice
+            .similar(photos, source, image)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        alice
+            .project_pdf(hidden, candidate, (1, 1), document, generation, &pdf)
+            .await
+            .is_err()
+    );
     assert!(bob.similar(photos, source, image).await.unwrap().is_empty());
     alice
         .finish_file(photos, source, image, true)

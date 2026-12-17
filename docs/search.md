@@ -42,6 +42,22 @@ Le [diagnostic](../infra/clipstral/check.py) génère trois PNG et trois légend
 
 Pour tester uniquement la logique du diagnostic, sans modèle, exécuter `python3 -B infra/clipstral/test_check.py` avec Pillow installé. Les vecteurs de ces tests sont synthétiques.
 
+## PDF par page
+
+Après configuration du modèle local ci-dessus, ajouter le [service de rendu](../compose.pdf.yaml) :
+
+```sh
+docker compose -f compose.dev.yaml -f compose.clipstral.yaml -f compose.pdf.yaml up -d --build gateway clipstral pdf
+```
+
+Le dépôt dans RustFS ne déclenche aucune analyse. L’auteur choisit explicitement [l’indexation du fichier](api.md). Le [service Rust](../backend/crates/slook-pdf/src/main.rs) appelle PDFium dans un processus neuf par document. Son conteneur non privilégié est en lecture seule, sans accès à Internet, PostgreSQL, RustFS ni au modèle. Il utilise la bibliothèque native livrée avec `pypdfium2`, pas un interpréteur Python. Les pages sont rendues en PNG en mémoire (grand côté de 1 024 pixels), sans annotations ni formulaires interactifs. Aucune miniature n’est conservée.
+
+- Chaque page produit une projection visuelle Clipstral. Une page sans texte reste donc recherchable par similarité. Pas d’OCR.
+- Le texte natif normalisé alimente la recherche lexicale ; ses 1 536 premiers octets au plus, sans couper de caractère UTF-8, alimentent une seconde projection Clipstral. Le texte extrait peut différer du rendu ou inclure du texte masqué : vérifier l’original, notamment en cas de caviardage.
+- Le classement ne compte chaque message qu’une fois par voie, quel que soit le nombre de pages. La citation privilégie la meilleure page lexicale puis, à défaut, la page sémantique la plus proche. Ce n’est pas une preuve de pertinence.
+- Le pilote accepte 1 à 8 pages non chiffrées, 8 Mio par fichier, au plus 16 Kio de texte normalisé par page et un rapport de dimensions de 16 au maximum. Rendu limité à 20 s et 512 Mio ; indexation limitée à 120 s et un calcul à la fois par API. La requête attend le résultat, sans file de reprise persistante.
+- La session, les droits et la source sont revérifiés avant chaque calcul. L’écriture finale remplace toutes les pages en une transaction. Une modification, une suppression ou un retrait invalide les pages ; une ancienne tentative ne peut pas annuler un retrait. Les recherches restent filtrées par RLS.
+
 ## Chemin de lecture proposé
 
 1. Établir le sujet, l’organisation et les restrictions éventuelles de la mission. Construire la relation des messages publiés, non supprimés, dans leur révision courante, lisibles par ce sujet. Ajouter les filtres canal, auteur, plage de dates et fil. Ces conditions font partie de **chaque requête SQL**, pas d’un filtrage en Rust après un top global.

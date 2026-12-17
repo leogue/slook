@@ -57,8 +57,11 @@ Pour la [recherche multimodale locale](search.md), envoyer `{"q":"graphique de v
 
 Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/index`, seul l’auteur participant récemment authentifié peut demander :
 
-- `PUT {"version":1}` pour indexer le texte ; `PUT {"version":1,"file_id":"…"}` pour une image PNG ou JPEG S3 du même message. Réponse `204`, `412` si la version fournie est périmée avant le calcul, `503` si l’encodeur est indisponible. Les directs et les auteurs historiques sont exclus.
-- `DELETE` pour retirer les deux projections Clipstral, y compris si l’encodeur est arrêté. Les fichiers d’origine et la recherche lexicale restent intacts.
+- `PUT {"version":1}` pour indexer le texte ; `PUT {"version":1,"file_id":"…"}` pour une image PNG/JPEG ou un [PDF](search.md#pdf-par-page) S3 du même message. Réponse `204`, `412` si la version fournie est périmée avant le calcul, `503` si l’encodeur est indisponible. Les directs et les auteurs historiques sont exclus.
+- Pour un PDF, le `PUT` attend l’indexation de toutes les pages. `415` si le rendu est désactivé, `422` pour un document rejeté par PDFium ou hors limites, `429` si un autre calcul occupe le créneau, `504` si le délai global de 120 s est dépassé. Un échec ne publie pas de résultat partiel.
+- `DELETE` retire toutes les projections Clipstral du message et le texte extrait du PDF, même si les services de calcul sont arrêtés. Le fichier d’origine et la recherche lexicale du message restent intacts.
+
+Quand un résultat de `POST …/search` ou `GET …/file/{file}/similar` provient d’une page PDF, `file_id` et `page` (numérotation à partir de 1) complètent les identifiants de message et de canal. `text` reste le corps du message. Le téléchargement de l’original reste soumis aux droits actuels.
 
 ### Chercher à partir d’une image
 

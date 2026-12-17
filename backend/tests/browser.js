@@ -161,6 +161,8 @@ async ([org, workspace, code, archive, pdf]) => {
     check(pages.length === 1 && pages[0].page === 2 && pages[0].file_id === documentFile.id, 'native PDF text');
     const visual = await semanticSearch();
     check(visual.length === 1 && visual[0].page === 1 && visual[0].id === reply.id, 'graphical PDF page');
+    const textual = await request('POST', base + '/search', { q: 'planetary', clipstral: true });
+    check(textual.length === 1 && textual[0].page === 2, 'semantic PDF text without lexical match');
     await request('DELETE', indexPath, undefined, 204);
     check(!(await pdfSearch()).length && !(await semanticSearch()).length, 'withdraw PDF');
     await request('DELETE', `${filePath}/${documentFile.id}`, undefined, 204);

@@ -14,7 +14,19 @@ services:
     volumes:
       - ./infra/clipstral/server.py:/test/server.py:ro
     working_dir: /test
-    command: ["python", "-B", "-c", "from server import serve; serve(lambda path, data: [0.03125] * 1024)"]
+    command:
+      - python
+      - -B
+      - -c
+      - |
+        from server import serve
+        def encode(path, data):
+            if path == '/image' and not data.startswith(b'\x89PNG\r\n\x1a\n'):
+                raise ValueError('expected PNG')
+            if path == '/text' and data in (b'OrbitQuartz', b'planetary'):
+                return [-0.03125] * 1024
+            return [0.03125] * 1024
+        serve(encode)
     networks: [inference]
     read_only: true
     user: '10002:10002'
