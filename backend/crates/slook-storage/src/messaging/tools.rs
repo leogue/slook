@@ -44,6 +44,56 @@ impl Extras {
         Ok(())
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn digest(mut extras: Extras) -> Result<Vec<u8>> {
+        let mut hash = Sha256::new();
+        extras.fingerprint(&mut hash)?;
+        hash.update([0]);
+        hash.update(b"message");
+        Ok(hash.finalize().to_vec())
+    }
+
+    #[test]
+    fn enriched_receipts_are_canonical_and_distinguish_intent() {
+        let a = Uuid::from_u128(1);
+        let b = Uuid::from_u128(2);
+        let mentions = |ids| Extras {
+            mentions: ids,
+            ..Extras::default()
+        };
+        assert_eq!(digest(mentions(vec![a, b])), digest(mentions(vec![b, a])));
+        assert_eq!(digest(mentions(vec![a, a])), Err(Error::Invalid));
+        assert_eq!(
+            digest(mentions((1..=21).map(Uuid::from_u128).collect())),
+            Err(Error::Invalid)
+        );
+        let old = digest(Extras::default()).unwrap();
+        assert_eq!(old, Sha256::digest(b"\x00message").to_vec());
+        assert_ne!(
+            old,
+            digest(Extras {
+                mention_channel: true,
+                ..Extras::default()
+            })
+            .unwrap()
+        );
+        let reference = |forward, version| Extras {
+            reference: Some(Reference {
+                message: a,
+                version,
+                forward,
+            }),
+            ..Extras::default()
+        };
+        assert_eq!(digest(reference(false, 0)), Err(Error::Invalid));
+        assert_ne!(digest(reference(false, 1)), digest(reference(true, 1)));
+        assert_ne!(digest(reference(true, 1)), digest(reference(true, 2)));
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Mark {
     Pin,
@@ -127,7 +177,7 @@ impl Workspace<'_> {
                 'following',coalesce((SELECT following FROM slook.thread_watch WHERE org_id=$1 AND conversation_id=$3 AND thread_id=$4),false),
                 'unread_replies',(SELECT count(*) FROM messages m JOIN slook.participant p ON p.org_id=$1 AND p.conversation_id=$3
                     WHERE m.live AND m.seq>root.seq AND m.seq>p.read_seq AND m.author_id<>p.principal_id))
-            FROM messages root ORDER BY root.seq LIMIT 1")
+            FROM (SELECT * FROM messages ORDER BY seq LIMIT 1) root")
             .bind(self.org()).bind(self.id()).bind(c).bind(t).fetch_optional(&mut *tx).await?.ok_or(Error::Invisible)?;
         tx.commit().await?;
         Ok(row)
