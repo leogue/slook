@@ -127,6 +127,7 @@ impl IdentityStore {
     pub async fn start_enrollment(
         &self,
         authorization: Authorization<'_>,
+        label: &str,
     ) -> Result<(CreationChallengeResponse, Enrollment)> {
         let mut tx = self.pool.begin().await?;
         let (proof, (account, handle)) = match authorization {
@@ -153,7 +154,7 @@ impl IdentityStore {
             .map(|(id, data)| RegisteredKey::from_storage(who, &id, data))
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let mut flow = self.verifier.new_flow();
-        let options = flow.start_registration(who, "Slook", &existing)?;
+        let options = flow.start_registration(who, label, &existing)?;
         Ok((options, Enrollment { flow, proof }))
     }
 

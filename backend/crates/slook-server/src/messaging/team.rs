@@ -133,6 +133,10 @@ async fn access(
 struct Fields {
     display_name: Option<String>,
     status: Option<String>,
+    given_name: Option<String>,
+    family_name: Option<String>,
+    email: Option<String>,
+    title: Option<String>,
 }
 async fn profile(
     State(app): State<App>,
@@ -142,10 +146,14 @@ async fn profile(
 ) -> Api<StatusCode> {
     scope(&app, &headers, o, w)
         .await?
-        .profile(Profile::Fields {
+        .profile(Profile::Fields(slook_storage::messaging::team::Fields {
             display_name: body.display_name.as_deref(),
             status: body.status.as_deref(),
-        })
+            given_name: body.given_name.as_deref(),
+            family_name: body.family_name.as_deref(),
+            email: body.email.as_deref(),
+            title: body.title.as_deref(),
+        }))
         .await
         .map_err(status)?;
     Ok(StatusCode::NO_CONTENT)

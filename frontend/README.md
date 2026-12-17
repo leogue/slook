@@ -25,7 +25,18 @@ docker compose -f compose.dev.yaml -f compose.web.yaml up -d --build gateway
 docker compose -f compose.dev.yaml run --rm --no-deps migrate cargo run --locked -p slook-server -- init
 ```
 
-La dernière commande ne sert qu’une fois : elle affiche le code d’enrôlement à saisir dans « J’ai un code d’invitation ». Voir [l’API locale](../docs/api.md) pour ses limites et le certificat.
+La dernière commande ne sert qu’une fois : elle affiche le code d’enrôlement à saisir dans « J’ai un code d’invitation ». Préfixer par `-e SLOOK_OWNER_NAME="Prénom Nom"` après `run` pour nommer le propriétaire. Voir [l’API locale](../docs/api.md) pour ses limites et le certificat.
+
+### Plusieurs comptes en local
+
+Une fois le propriétaire connecté une fois :
+
+```sh
+sh infra/dev/people.sh                      # Alice Martin, Bruno Lefèvre, Chloé Garnier
+sh infra/dev/people.sh "Nora Petit" "Yanis Roux"
+```
+
+Les codes arrivent dans `~/slook-codes.txt`. Le script ouvre l’accès de chaque personne dès sa première connexion (un quart d’heure au plus, sinon passer par « Équipe »). Une session par profil de navigateur : ouvrir un profil Chrome (ou une fenêtre de navigation privée, ou un autre navigateur) par personne. Les passkeys portent le nom saisi à l’inscription : plusieurs comptes peuvent cohabiter dans le même trousseau, l’appareil demande lequel utiliser.
 
 Pour travailler avec le rechargement à chaud, lancer `pnpm dev`, puis la passerelle avec `SLOOK_WEB=web-dev` devant la même commande `docker compose … up`. Sous Linux, ajouter `--host` à `pnpm dev`.
 
@@ -61,11 +72,12 @@ Les composants s’importent depuis `#ui` (champ `imports` de `package.json`). L
 - `app/auth.ts` : `recent(action)` ouvre la confirmation par passkey seulement si le serveur la demande, puis relance l’action.
 - Le serveur décide des droits ; l’interface masque seulement ce qu’il refuserait.
 - Le brouillon suit la personne d’un appareil à l’autre. Si un autre appareil a écrit entre-temps, le texte affiché reste et ne remplace l’autre qu’à la frappe suivante.
+- Le sélecteur en haut à gauche liste les espaces de toutes les organisations du compte. À la première visite, une fenêtre propose de compléter le profil (prénom, nom, e-mail professionnel, poste) à partir du nom saisi avec le code.
 - Dans le navigateur : thème, largeur du panneau, sections repliées, dernier espace et dernier canal ouverts (identifiants), emoji fréquents. Aucun message.
 
 ### Pas encore dans l’interface
 
-Groupes et mentions de groupe ou de canal, import Slack, missions d’agents, création et partage d’espaces, suppression et transfert de canal, rôles dans un canal, historique des modifications, export, recherche par image. L’API les propose déjà.
+Création d’organisation en libre-service et annuaire d’entreprise (proposés, [ADR-016](../docs/decisions.md#adr-016--création-dorganisation-en-libre-service-et-annuaire-dentreprise-proposé)), groupes et mentions de groupe ou de canal, import Slack, missions d’agents, création et partage d’espaces, suppression et transfert de canal, rôles dans un canal, historique des modifications, export, recherche par image. L’API les propose déjà.
 
 ## Règles
 

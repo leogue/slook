@@ -12,6 +12,12 @@ export type ChatAuthor = {
   presence?: 'active' | 'away';
   /** Short text the person wrote about what they are doing. */
   status?: string;
+  /** First and last name, when different from the name shown. */
+  fullName?: string;
+  /** Professional address, to reach the person; never a login. */
+  email?: string;
+  /** Job title. */
+  title?: string;
 };
 
 export type ChatReaction = {

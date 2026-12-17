@@ -1334,6 +1334,7 @@ export interface components {
             name: string;
             /** Format: uuid */
             org_id: string;
+            org_name: string;
         };
         /** @description À convertir avec `PublicKeyCredential.parse…OptionsFromJSON()`. */
         CeremonyOptions: {
@@ -1586,6 +1587,9 @@ export interface components {
         };
         Member: {
             display_name: string;
+            email: string;
+            family_name: string;
+            given_name: string;
             guest: boolean;
             has_avatar: boolean;
             /** Format: uuid */
@@ -1594,6 +1598,7 @@ export interface components {
             role: "owner" | "admin" | "member";
             self: boolean;
             status: string;
+            title: string;
         };
         Message: {
             attachment: components["schemas"]["StoredFile"] | null;
@@ -2246,6 +2251,8 @@ export interface operations {
             content: {
                 "application/json": {
                     enrollment?: string;
+                    /** @description Nom affiché par l’authentificateur pour distinguer les passkeys. Jamais un identifiant de connexion. */
+                    label?: string;
                 };
             };
         };
@@ -5209,7 +5216,13 @@ export interface operations {
             content: {
                 "application/json": {
                     display_name?: string;
+                    /** @description Adresse professionnelle, pour identifier et joindre la personne. Jamais utilisée pour se connecter. Chaîne vide pour l’effacer. */
+                    email?: string;
+                    family_name?: string;
+                    given_name?: string;
                     status?: string;
+                    /** @description Poste ou fonction. */
+                    title?: string;
                 };
             };
         };

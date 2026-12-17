@@ -5,6 +5,7 @@ import { Alert, Button, TextField } from '#ui';
 import { login, passkeysSupported, registerPasskey } from '../app/auth';
 import { Cancelled, describeError, isCode } from '../app/errors';
 import { safeNext } from '../app/query';
+import { rememberName } from '../features/onboarding';
 
 export const Route = createFileRoute('/login')({
   validateSearch: (search): { next?: string } => ({ next: safeNext(search.next) }),
@@ -18,6 +19,7 @@ function LoginPage() {
   const cache = useQueryClient();
   const [enrolling, setEnrolling] = useState(false);
   const [code, setCode] = useState('');
+  const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [registered, setRegistered] = useState(false);
@@ -46,7 +48,8 @@ function LoginPage() {
   const enroll = (event: FormEvent) => {
     event.preventDefault();
     void attempt(async () => {
-      await registerPasskey(code.trim());
+      await registerPasskey(code.trim(), `${name.trim()} · Slook`);
+      rememberName(name.trim());
       setCode('');
       setEnrolling(false);
       setRegistered(true);
@@ -78,6 +81,15 @@ function LoginPage() {
       {enrolling ? (
         <form onSubmit={enroll} className="grid gap-6">
           <TextField
+            label="Prénom et nom"
+            help="Affiché par votre appareil pour reconnaître cette passkey, puis proposé pour votre profil."
+            value={name}
+            autoComplete="name"
+            maxLength={55}
+            required
+            onChange={(event) => setName(event.target.value)}
+          />
+          <TextField
             label="Code d’invitation"
             value={code}
             autoComplete="off"
@@ -86,7 +98,11 @@ function LoginPage() {
             onChange={(event) => setCode(event.target.value)}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" size="lg" disabled={busy || !supported || !code.trim()}>
+            <Button
+              type="submit"
+              size="lg"
+              disabled={busy || !supported || !code.trim() || !name.trim()}
+            >
               Créer ma passkey
             </Button>
             <Button variant="text" disabled={busy} onClick={() => setEnrolling(false)}>

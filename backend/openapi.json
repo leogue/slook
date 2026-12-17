@@ -87,6 +87,11 @@
                 "properties": {
                   "enrollment": {
                     "type": "string"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "Nom affiché par l’authentificateur pour distinguer les passkeys. Jamais un identifiant de connexion."
                   }
                 },
                 "additionalProperties": false
@@ -2448,6 +2453,24 @@
                   },
                   "status": {
                     "type": "string"
+                  },
+                  "given_name": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "family_name": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "email": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "description": "Adresse professionnelle, pour identifier et joindre la personne. Jamais utilisée pour se connecter. Chaîne vide pour l’effacer."
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "description": "Poste ou fonction."
                   }
                 },
                 "additionalProperties": false,
@@ -8128,12 +8151,16 @@
           },
           "name": {
             "type": "string"
+          },
+          "org_name": {
+            "type": "string"
           }
         },
         "required": [
           "org_id",
           "id",
-          "name"
+          "name",
+          "org_name"
         ]
       },
       "CeremonyOptions": {
@@ -9045,6 +9072,18 @@
           },
           "has_avatar": {
             "type": "boolean"
+          },
+          "given_name": {
+            "type": "string"
+          },
+          "family_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
           }
         },
         "required": [
@@ -9054,7 +9093,11 @@
           "self",
           "guest",
           "status",
-          "has_avatar"
+          "has_avatar",
+          "given_name",
+          "family_name",
+          "email",
+          "title"
         ]
       },
       "Message": {

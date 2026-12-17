@@ -70,6 +70,13 @@ async fn uniform_errors_cover_framework_rejections_and_websocket_origin() {
             422,
             "invalid_content",
         ),
+        (
+            "POST",
+            "/v1/auth/register/start",
+            r#"{"enrollment":"x","label":"Nom\u0007"}"#,
+            422,
+            "invalid_content",
+        ),
         ("GET", "/v1/me", "", 401, "unauthenticated"),
     ] {
         let res = request(&app, method, path, Some(ORIGIN), None, body).await;

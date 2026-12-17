@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use slook_storage::messaging::{
     Position,
     sync::{Alerts, Preferences, QuietHours},
-    team::Profile,
+    team::{Fields, Profile},
     tools::{Extras, Mark},
 };
 use uuid::Uuid;
@@ -347,10 +347,10 @@ async fn catch_up_preferences_and_presence() {
     // Shared directory counter, then loss of access within the organization.
     let known = bob.sync(None, None).await.unwrap();
     alice
-        .profile(Profile::Fields {
+        .profile(Profile::Fields(Fields {
             display_name: Some("Renamed"),
-            status: None,
-        })
+            ..Fields::default()
+        }))
         .await
         .unwrap();
     let renamed = bob.sync(cursor(&known), None).await.unwrap();

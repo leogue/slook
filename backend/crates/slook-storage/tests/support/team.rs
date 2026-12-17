@@ -1,5 +1,5 @@
 use super::{A, ACTOR, B, Error, HUMAN, OTHER, Workspace, key, scope, setup, workspace};
-use slook_storage::messaging::team::{Action, Profile, Report};
+use slook_storage::messaging::team::{Action, Fields, Profile, Report};
 use uuid::Uuid;
 
 #[tokio::test]
@@ -94,12 +94,51 @@ async fn team_lifecycle() {
     assert!(guest.direct(&[ACTOR]).await.is_err());
     assert!(alice.direct(&[guest_id]).await.is_err());
     alice
-        .profile(Profile::Fields {
+        .profile(Profile::Fields(Fields {
             display_name: Some("Updated"),
             status: Some("Busy"),
-        })
+            given_name: Some("Alice"),
+            family_name: Some("Martin"),
+            email: Some("Alice.Martin@example.org"),
+            title: Some("Design"),
+        }))
         .await
         .unwrap();
+    for wrong in ["alice", "a@b", "a b@example.org", "@example.org"] {
+        let fields = Fields {
+            email: Some(wrong),
+            ..Fields::default()
+        };
+        assert_eq!(
+            alice.profile(Profile::Fields(fields)).await,
+            Err(Error::Invalid)
+        );
+    }
+    let me = alice.members().await.unwrap();
+    let me = me.iter().find(|m| m["self"] == true).unwrap();
+    assert_eq!(
+        (
+            &me["given_name"],
+            &me["family_name"],
+            &me["email"],
+            &me["title"]
+        ),
+        (
+            &"Alice".into(),
+            &"Martin".into(),
+            &"alice.martin@example.org".into(),
+            &"Design".into()
+        )
+    );
+    // A guest outside of every shared conversation learns nothing about Alice.
+    assert!(
+        guest
+            .members()
+            .await
+            .unwrap()
+            .iter()
+            .all(|m| m["email"] != "alice.martin@example.org")
+    );
     let rgba = vec![42; 16384];
     alice.profile(Profile::Avatar(Some(&rgba))).await.unwrap();
     assert!(other.avatar(ACTOR).await.is_err());

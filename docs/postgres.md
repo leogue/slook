@@ -53,4 +53,8 @@ Les missions locales contrôlent l’acteur humain, le principal machine, son re
 
 `0026_client_views.sql` remplace `message_tools` par `message_views`, qui complète une page entière de messages en un seul appel. La version par message relançait toutes les politiques imbriquées à chaque ligne : environ 3 secondes pour 100 messages sur une base locale, contre 0,4 pour l’appel groupé, dont l’essentiel est la planification. La fonction reste `SECURITY INVOKER` : les politiques s’appliquent, et un identifiant invisible ne revient pas. Appeler toute future fonction de lecture par lot pour la même raison. L’export JSONL utilise encore trois fonctions par message.
 
+## Migration 27 — fiche d’annuaire
+
+`0027_profile_fields.sql` ajoute à `slook.principal` `given_name`, `family_name`, `email` et `job_title`, vides par défaut et bornés par des contraintes. L’adresse est enregistrée en minuscules, sans unicité : elle n’identifie aucun compte et ne sert jamais à se connecter. `slook.profile` prend quatre paramètres de plus et `slook.members` les renvoie, avec le même filtre `directory_access` : un invité ne voit toujours que les personnes avec qui il partage une conversation.
+
 `identity.account_organization` associe un compte aux organisations à interroger après connexion. Elle est globale, comme `account` : le lecteur n’y voit que ses propres lignes, sans écriture possible. Elle n’autorise rien ; une organisation qui a retiré la personne ne renvoie aucun espace. Un déclencheur la tient à jour et la migration reprend les comptes existants. [Tests](../backend/crates/slook-storage/tests/postgres.rs) : reprise depuis la version 25, refus interorganisation et révocation.
