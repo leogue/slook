@@ -1,0 +1,8 @@
+# Adds the web client to the local demo. Build it first: `pnpm build` in `frontend/`.
+# SLOOK_WEB=web-dev serves `pnpm dev --host` instead, with hot reload.
+services:
+  gateway:
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./infra/${SLOOK_WEB:-web}.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./frontend/dist:/srv:ro

@@ -10,12 +10,23 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as DesignIndexRouteImport } from './routes/design/index'
 import { Route as DesignChatRouteImport } from './routes/design/chat'
+import { Route as WOrgWorkspaceRouteImport } from './routes/w.$org.$workspace'
+import { Route as WOrgWorkspaceIndexRouteImport } from './routes/w.$org.$workspace.index'
+import { Route as WOrgWorkspaceSettingsRouteImport } from './routes/w.$org.$workspace.settings'
+import { Route as WOrgWorkspaceTeamRouteImport } from './routes/w.$org.$workspace.team'
+import { Route as WOrgWorkspaceCChannelRouteImport } from './routes/w.$org.$workspace.c.$channel'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DesignIndexRoute = DesignIndexRouteImport.update({
@@ -28,35 +39,106 @@ const DesignChatRoute = DesignChatRouteImport.update({
   path: '/design/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WOrgWorkspaceRoute = WOrgWorkspaceRouteImport.update({
+  id: '/w/$org/$workspace',
+  path: '/w/$org/$workspace',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WOrgWorkspaceIndexRoute = WOrgWorkspaceIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => WOrgWorkspaceRoute,
+} as any)
+const WOrgWorkspaceSettingsRoute = WOrgWorkspaceSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => WOrgWorkspaceRoute,
+} as any)
+const WOrgWorkspaceTeamRoute = WOrgWorkspaceTeamRouteImport.update({
+  id: '/team',
+  path: '/team',
+  getParentRoute: () => WOrgWorkspaceRoute,
+} as any)
+const WOrgWorkspaceCChannelRoute = WOrgWorkspaceCChannelRouteImport.update({
+  id: '/c/$channel',
+  path: '/c/$channel',
+  getParentRoute: () => WOrgWorkspaceRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
   '/design/chat': typeof DesignChatRoute
   '/design/': typeof DesignIndexRoute
+  '/w/$org/$workspace': typeof WOrgWorkspaceRouteWithChildren
+  '/w/$org/$workspace/settings': typeof WOrgWorkspaceSettingsRoute
+  '/w/$org/$workspace/team': typeof WOrgWorkspaceTeamRoute
+  '/w/$org/$workspace/': typeof WOrgWorkspaceIndexRoute
+  '/w/$org/$workspace/c/$channel': typeof WOrgWorkspaceCChannelRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
   '/design/chat': typeof DesignChatRoute
   '/design': typeof DesignIndexRoute
+  '/w/$org/$workspace/settings': typeof WOrgWorkspaceSettingsRoute
+  '/w/$org/$workspace/team': typeof WOrgWorkspaceTeamRoute
+  '/w/$org/$workspace': typeof WOrgWorkspaceIndexRoute
+  '/w/$org/$workspace/c/$channel': typeof WOrgWorkspaceCChannelRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
   '/design/chat': typeof DesignChatRoute
   '/design/': typeof DesignIndexRoute
+  '/w/$org/$workspace': typeof WOrgWorkspaceRouteWithChildren
+  '/w/$org/$workspace/settings': typeof WOrgWorkspaceSettingsRoute
+  '/w/$org/$workspace/team': typeof WOrgWorkspaceTeamRoute
+  '/w/$org/$workspace/': typeof WOrgWorkspaceIndexRoute
+  '/w/$org/$workspace/c/$channel': typeof WOrgWorkspaceCChannelRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/design/chat' | '/design/'
+  fullPaths:
+    | '/'
+    | '/login'
+    | '/design/chat'
+    | '/design/'
+    | '/w/$org/$workspace'
+    | '/w/$org/$workspace/settings'
+    | '/w/$org/$workspace/team'
+    | '/w/$org/$workspace/'
+    | '/w/$org/$workspace/c/$channel'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/design/chat' | '/design'
-  id: '__root__' | '/' | '/design/chat' | '/design/'
+  to:
+    | '/'
+    | '/login'
+    | '/design/chat'
+    | '/design'
+    | '/w/$org/$workspace/settings'
+    | '/w/$org/$workspace/team'
+    | '/w/$org/$workspace'
+    | '/w/$org/$workspace/c/$channel'
+  id:
+    | '__root__'
+    | '/'
+    | '/login'
+    | '/design/chat'
+    | '/design/'
+    | '/w/$org/$workspace'
+    | '/w/$org/$workspace/settings'
+    | '/w/$org/$workspace/team'
+    | '/w/$org/$workspace/'
+    | '/w/$org/$workspace/c/$channel'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  LoginRoute: typeof LoginRoute
   DesignChatRoute: typeof DesignChatRoute
   DesignIndexRoute: typeof DesignIndexRoute
+  WOrgWorkspaceRoute: typeof WOrgWorkspaceRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -66,6 +148,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/design/': {
@@ -82,13 +171,68 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/w/$org/$workspace': {
+      id: '/w/$org/$workspace'
+      path: '/w/$org/$workspace'
+      fullPath: '/w/$org/$workspace'
+      preLoaderRoute: typeof WOrgWorkspaceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/w/$org/$workspace/': {
+      id: '/w/$org/$workspace/'
+      path: '/'
+      fullPath: '/w/$org/$workspace/'
+      preLoaderRoute: typeof WOrgWorkspaceIndexRouteImport
+      parentRoute: typeof WOrgWorkspaceRoute
+    }
+    '/w/$org/$workspace/settings': {
+      id: '/w/$org/$workspace/settings'
+      path: '/settings'
+      fullPath: '/w/$org/$workspace/settings'
+      preLoaderRoute: typeof WOrgWorkspaceSettingsRouteImport
+      parentRoute: typeof WOrgWorkspaceRoute
+    }
+    '/w/$org/$workspace/team': {
+      id: '/w/$org/$workspace/team'
+      path: '/team'
+      fullPath: '/w/$org/$workspace/team'
+      preLoaderRoute: typeof WOrgWorkspaceTeamRouteImport
+      parentRoute: typeof WOrgWorkspaceRoute
+    }
+    '/w/$org/$workspace/c/$channel': {
+      id: '/w/$org/$workspace/c/$channel'
+      path: '/c/$channel'
+      fullPath: '/w/$org/$workspace/c/$channel'
+      preLoaderRoute: typeof WOrgWorkspaceCChannelRouteImport
+      parentRoute: typeof WOrgWorkspaceRoute
+    }
   }
 }
 
+interface WOrgWorkspaceRouteChildren {
+  WOrgWorkspaceSettingsRoute: typeof WOrgWorkspaceSettingsRoute
+  WOrgWorkspaceTeamRoute: typeof WOrgWorkspaceTeamRoute
+  WOrgWorkspaceIndexRoute: typeof WOrgWorkspaceIndexRoute
+  WOrgWorkspaceCChannelRoute: typeof WOrgWorkspaceCChannelRoute
+}
+
+const WOrgWorkspaceRouteChildren: WOrgWorkspaceRouteChildren = {
+  WOrgWorkspaceSettingsRoute: WOrgWorkspaceSettingsRoute,
+  WOrgWorkspaceTeamRoute: WOrgWorkspaceTeamRoute,
+  WOrgWorkspaceIndexRoute: WOrgWorkspaceIndexRoute,
+  WOrgWorkspaceCChannelRoute: WOrgWorkspaceCChannelRoute,
+}
+
+const WOrgWorkspaceRouteWithChildren = WOrgWorkspaceRoute._addFileChildren(
+  WOrgWorkspaceRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  LoginRoute: LoginRoute,
   DesignChatRoute: DesignChatRoute,
   DesignIndexRoute: DesignIndexRoute,
+  WOrgWorkspaceRoute: WOrgWorkspaceRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

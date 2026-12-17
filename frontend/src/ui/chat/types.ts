@@ -6,6 +6,12 @@ export type ChatAuthor = {
   initials: string;
   /** Role in the workspace, e.g. « Administratrice ». */
   role?: string;
+  /** Picture, as a data URL. */
+  avatar?: string;
+  /** Connected right now; absent when offline or hidden. */
+  presence?: 'active' | 'away';
+  /** Short text the person wrote about what they are doing. */
+  status?: string;
 };
 
 export type ChatReaction = {
@@ -37,7 +43,16 @@ export type ChatMessage = {
   forwarded?: ChatForward;
   /** Author ID of whoever pinned the message to its conversation. */
   pinnedBy?: string;
+  /** Pinned, when the server does not say by whom. */
+  pinned?: boolean;
+  /** In the current user's private list. */
+  saved?: boolean;
+  /** Names written as « @Name » that really notified someone. */
+  mentions?: string[];
+  files?: ChatFile[];
 };
+
+export type ChatFile = { id: string; bytes: number };
 
 export type ChatForward = {
   authorId: string;

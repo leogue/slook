@@ -1,11 +1,20 @@
 import './ui/theme.css';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { createRouter, RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createQueryClient } from './app/query';
+import { applyTheme } from './app/theme';
 import { routeTree } from './routeTree.gen';
 
-const queryClient = new QueryClient();
+applyTheme();
+
+const queryClient = createQueryClient(() => {
+  const { pathname } = router.state.location;
+  if (pathname.startsWith('/w/')) {
+    void router.navigate({ to: '/login', search: { next: pathname } });
+  }
+});
 
 const router = createRouter({
   routeTree,

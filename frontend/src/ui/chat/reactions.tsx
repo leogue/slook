@@ -7,6 +7,10 @@ export type ReactionsProps = {
   onToggle: (emoji: string) => void;
   /** Opens the emoji picker anchored on the clicked button. */
   onAdd?: (anchor: HTMLElement) => void;
+  /** Names behind a reaction, once known. */
+  peopleOf?: (emoji: string) => string | undefined;
+  /** The pointer or the focus reached a reaction: time to load its names. */
+  onPeek?: (emoji: string) => void;
 };
 
 function describe({ emoji, count, mine }: ChatReaction): string {
@@ -16,7 +20,7 @@ function describe({ emoji, count, mine }: ChatReaction): string {
 }
 
 /** Reactions under a bubble: yours are tinted and pressed; a new one pops in. */
-export function Reactions({ reactions, onToggle, onAdd }: ReactionsProps) {
+export function Reactions({ reactions, onToggle, onAdd, peopleOf, onPeek }: ReactionsProps) {
   const visible = reactions.filter((reaction) => reaction.count > 0);
   if (visible.length === 0) return null;
 
@@ -28,6 +32,9 @@ export function Reactions({ reactions, onToggle, onAdd }: ReactionsProps) {
             type="button"
             aria-pressed={reaction.mine}
             aria-label={describe(reaction)}
+            title={peopleOf?.(reaction.emoji)}
+            onPointerEnter={() => onPeek?.(reaction.emoji)}
+            onFocus={() => onPeek?.(reaction.emoji)}
             onClick={() => onToggle(reaction.emoji)}
             className={clsx(
               'state-layer motion-shape focus-ring inline-flex h-7 items-center gap-1 rounded-pill px-2 text-label-sm',

@@ -1,0 +1,165 @@
+import { QueryClient } from '@tanstack/react-query';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ChatAuthor } from '#ui';
+import type { ApiMessage, Change } from './api';
+import { fileName, initialsOf, mentionedIn } from './convert';
+import { safeNext } from './query';
+import { type History, SpaceSession, withReaction } from './session';
+
+const person = (id: string, name: string): ChatAuthor => ({
+  id,
+  name,
+  kind: 'person',
+  initials: initialsOf(name),
+});
+const message = (id: string, seq: number, over: Partial<ApiMessage> = {}): ApiMessage => ({
+  id,
+  seq,
+  thread_id: `t-${id}`,
+  author_id: 'alice',
+  text: id,
+  version: 1,
+  created_at: '2026-12-16T09:00:00Z',
+  mentions: [],
+  mention_channel: false,
+  reactions: {},
+  reacted: [],
+  reference: null,
+  attachment: null,
+  file: null,
+  pinned: false,
+  saved: false,
+  thread: { reply_count: 0, last_reply_at: null, author_ids: [] },
+  ...over,
+});
+const change = (kind: Change['kind'], of: ApiMessage, seq: number): Change => {
+  const { id, seq: _seq, version, ...state } = of;
+  return { ...state, kind, seq, message_id: id, version, current_version: version };
+};
+
+describe('conversions', () => {
+  it('keeps two letters at most', () => {
+    expect(initialsOf('Alice Martin')).toBe('AM');
+    expect(initialsOf('  élodie  ')).toBe('É');
+    expect(initialsOf('Jean de la Tour')).toBe('JT');
+  });
+
+  it('only mentions people whose whole name is still in the text', () => {
+    const people = [person('a', 'Ali'), person('b', 'Alice'), person('c', 'Bob')];
+    expect(mentionedIn('Bonjour @Alice, et @Bob.', people)).toEqual(['b', 'c']);
+    expect(mentionedIn('alice@Alicette', people)).toEqual([]);
+  });
+
+  it('gives a file back its name, never a path', async () => {
+    const png = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1])]);
+    expect(await fileName('plan.pdf', png)).toBe('plan.pdf');
+    expect(await fileName('Voici le plan', png)).toBe('fichier-slook.png');
+    expect(await fileName('../../etc/hosts.txt', new Blob(['x']))).toBe('fichier-slook.bin');
+  });
+
+  it('only comes back to a page of the workspace after signing in', () => {
+    expect(safeNext('/w/o-1/w-1/c/c-1?thread=t')).toBe('/w/o-1/w-1/c/c-1?thread=t');
+    for (const next of ['//evil.example', 'https://evil.example', '/w/../..//evil.example', 3]) {
+      expect(safeNext(next)).toBeUndefined();
+    }
+  });
+
+  it('counts a reaction once', () => {
+    const once = withReaction(message('m', 1), '👍', true);
+    expect(once).toMatchObject({ reactions: { '👍': 1 }, reacted: ['👍'] });
+    expect(withReaction(once, '👍', true)).toBe(once);
+    expect(withReaction(once, '👍', false)).toMatchObject({ reactions: {}, reacted: [] });
+  });
+});
+
+describe('SpaceSession', () => {
+  afterEach(() => vi.useRealTimers());
+
+  function open() {
+    const cache = new QueryClient();
+    const session = new SpaceSession({ org: 'o', workspace: 'w' }, cache);
+    const api = session.api;
+    const log: Change[] = [];
+    api.channel = vi.fn(async () => ({ last_seq: 2 })) as never;
+    api.history = vi.fn(async () => ({
+      items: [message('two', 2), message('one', 1)],
+      next: null,
+    })) as never;
+    api.changes = vi.fn(async (_channel: string, after: number) => ({
+      items: log.filter((item) => item.seq > after),
+      next: null,
+    })) as never;
+    const load = async () =>
+      cache.setQueryData<History>(session.key('history', 'c'), {
+        pages: [await session.loadHistory('c')],
+        pageParams: [undefined],
+      });
+    const shown = () =>
+      cache
+        .getQueryData<History>(session.key('history', 'c'))
+        ?.pages.flatMap((page) => page.items) ?? [];
+    return { session, api, log, load, shown };
+  }
+
+  it('replays creations, edits and deletions after the loaded position', async () => {
+    const { session, api, log, load, shown } = open();
+    await load();
+    log.push(
+      change('created', message('three', 3), 3),
+      change('edited', message('one', 1, { text: 'corrigé', version: 2 }), 4),
+      change('deleted', message('two', 2, { text: null, version: 2 }), 5),
+    );
+    await session.sync('c');
+    expect(shown().map(({ id, text, version }) => [id, text, version])).toEqual([
+      ['three', 'three', 1],
+      ['two', null, 2],
+      ['one', 'corrigé', 2],
+    ]);
+    await session.sync('c');
+    expect(api.changes).toHaveBeenLastCalledWith('c', 5);
+    expect(shown()).toHaveLength(3);
+  });
+
+  it('keeps replies out of the conversation and refreshes the thread summary', async () => {
+    const { session, api, log, load, shown } = open();
+    await load();
+    const summary = { reply_count: 1, last_reply_at: '2026-12-16T10:00:00Z', author_ids: ['bob'] };
+    api.threadRoot = vi.fn(async () => message('one', 1, { thread: summary })) as never;
+    log.push(change('created', message('reply', 3, { thread_id: 't-one', thread: null }), 3));
+    await session.sync('c');
+    expect(shown().map(({ id }) => id)).toEqual(['two', 'one']);
+    expect(shown()[1]?.thread).toEqual(summary);
+  });
+
+  it('retries with the same key and never shows its own message twice', async () => {
+    const { session, api, log, load, shown } = open();
+    await load();
+    const post = vi.fn().mockRejectedValueOnce(new TypeError('offline'));
+    api.post = post as never;
+    session.send({ channel: 'c', text: 'Bonjour', mentions: [] });
+    await vi.waitFor(() => expect(session.outbox.get()[0]?.status).toBe('failed'));
+
+    post.mockImplementation(async () => {
+      log.push(change('created', message('mine', 3), 3));
+      return { id: 'mine' };
+    });
+    session.retry(session.outbox.get()[0]?.key ?? '');
+    await vi.waitFor(() => expect(session.outbox.get()).toEqual([]));
+    expect(shown().filter(({ id }) => id === 'mine')).toHaveLength(1);
+    expect(post.mock.calls[0]?.[1]).toBe(post.mock.calls[1]?.[1]);
+  });
+
+  it('only sends the file again when the message went through', async () => {
+    const { session, api, log, load } = open();
+    await load();
+    api.post = vi.fn(async () => {
+      log.push(change('created', message('mine', 3), 3));
+      return { id: 'mine' };
+    }) as never;
+    api.upload = vi.fn().mockRejectedValue(new TypeError('offline')) as never;
+    session.send({ channel: 'c', text: 'a.txt', mentions: [], file: new File(['x'], 'a.txt') });
+    await vi.waitFor(() => expect(session.outbox.get()).toEqual([]));
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.upload).toHaveBeenCalledTimes(1);
+  });
+});

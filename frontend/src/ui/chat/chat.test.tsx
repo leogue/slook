@@ -326,7 +326,7 @@ describe('ForwardDialog', () => {
     await user.keyboard('{Enter}');
 
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Ce message vient de #direction, une conversation privée. Les membres de #incidents pourront le lire.',
+      'Ce message vient de #direction, une conversation privée. Sans accès à celle-ci, les membres de #incidents ne verront que votre message d’accompagnement.',
     );
     await user.type(screen.getByRole('textbox', { name: 'Message d’accompagnement' }), 'Pour info');
     await user.click(submit);
@@ -632,5 +632,59 @@ describe('SidebarSection', () => {
     expect(screen.getByText('produit').closest('[inert]')).toBeNull();
     expect(screen.getByText('veille').closest('[inert]')).not.toBeNull();
     expect(screen.getByText('Ajouter un canal').closest('[inert]')).not.toBeNull();
+  });
+});
+
+describe('MessageText', () => {
+  const show = (text: string, mentions?: string[]) =>
+    render(
+      <Message
+        message={{ ...message('m', 'alice', at(9, 0), text), mentions }}
+        author={alice}
+        position="single"
+        own={false}
+        onToggleReaction={() => {}}
+        onPickReaction={() => {}}
+      />,
+    );
+
+  it('links web addresses only, without the final punctuation', () => {
+    const { container } = show('Voir https://example.org/a, pas javascript:alert(1).');
+    const links = container.querySelectorAll('a');
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', 'https://example.org/a');
+    expect(container).toHaveTextContent('Voir https://example.org/a, pas javascript:alert(1).');
+  });
+
+  it('shows markup as text', () => {
+    const { container } = show('<b>gras</b> @Alice Martin', ['Alice Martin', 'A.*']);
+    expect(container.querySelector('b')).toBeNull();
+    expect(screen.getByText('@Alice Martin')).toHaveClass('bg-primary-container');
+  });
+});
+
+describe('Composer mentions', () => {
+  it('completes a name with the keyboard, then keeps writing after it', async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    const bob: ChatAuthor = { id: 'bob', name: 'Bob Durand', kind: 'person', initials: 'BD' };
+    render(
+      <Composer label="Message" placeholder="Écrire" mentionable={[alice, bob]} onSend={onSend} />,
+    );
+    await user.type(screen.getByRole('textbox'), 'Salut @');
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onSend).not.toHaveBeenCalled();
+    await user.keyboard('merci{Enter}');
+    expect(onSend).toHaveBeenCalledWith('Salut @Bob Durand merci');
+  });
+
+  it('does not take an address for a mention', async () => {
+    const user = userEvent.setup();
+    render(
+      <Composer label="Message" placeholder="Écrire" mentionable={[alice]} onSend={() => {}} />,
+    );
+    await user.type(screen.getByRole('textbox'), 'alice@al');
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 });

@@ -97,7 +97,13 @@ export function PinnedPanel({
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     {author && (
-                      <Avatar label="" seed={author.name} kind={author.kind} size="xs">
+                      <Avatar
+                        label=""
+                        seed={author.name}
+                        src={author.avatar}
+                        kind={author.kind}
+                        size="xs"
+                      >
                         {author.initials}
                       </Avatar>
                     )}

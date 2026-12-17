@@ -8,6 +8,8 @@ export type AvatarProps = {
   src?: string;
   /** What the color is computed from; defaults to `label`. Give it when `label` is empty. */
   seed?: string;
+  /** Dot in the corner; say the state in words next to it. */
+  presence?: 'active' | 'away';
   className?: string;
   children?: ReactNode;
 };
@@ -61,11 +63,12 @@ export function Avatar({
   size = 'md',
   src,
   seed,
+  presence,
   className,
   children,
 }: AvatarProps) {
   const name = seed ?? label;
-  return (
+  const picture = (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-label is only set together with role img
     <span
       // Without a label the avatar is decorative: the name is written next to it.
@@ -85,6 +88,20 @@ export function Avatar({
       )}
     >
       {src ? <img src={src} alt="" className="size-full object-cover" /> : children}
+    </span>
+  );
+  if (!presence) return picture;
+  return (
+    <span className="relative inline-flex shrink-0">
+      {picture}
+      <span
+        aria-hidden="true"
+        className={clsx(
+          'absolute rounded-pill ring-2 ring-surface',
+          size === 'xl' ? 'right-1.5 bottom-1.5 size-4' : '-right-0.5 -bottom-0.5 size-2.5',
+          presence === 'active' ? 'bg-success' : 'bg-outline',
+        )}
+      />
     </span>
   );
 }

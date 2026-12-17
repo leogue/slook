@@ -49,6 +49,8 @@ export function ChannelItem({
           <Avatar
             label=""
             seed={members.length > 1 ? name : first.name}
+            src={members.length > 1 ? undefined : first.avatar}
+            presence={members.length > 1 ? undefined : first.presence}
             kind={first.kind}
             size="xs"
           >
@@ -60,6 +62,9 @@ export function ChannelItem({
       </span>
       <span className={clsx('min-w-0 flex-1 truncate', hasUnread && !muted && 'font-semibold')}>
         {name}
+        {kind === 'direct' && members.length === 1 && first?.presence && (
+          <span className="sr-only">{first.presence === 'active' ? ', en ligne' : ', absent'}</span>
+        )}
       </span>
       {muted && <BellOff className="icon size-4" aria-label="En sourdine" />}
       {hasUnread && (

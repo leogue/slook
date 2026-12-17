@@ -16,20 +16,31 @@ export type ProfileCardProps = {
 
 /**
  * Details of a member, shown in the side panel. Only what the members API returns: name,
- * role in the workspace and whether it is you. No email, status or local time.
+ * role, status, presence and whether it is you. No email or local time.
  */
 export function ProfileCard({ person, self = false, workspace, onMessage }: ProfileCardProps) {
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
       <div className="flex flex-col items-center gap-4 text-center">
-        <Avatar label="" seed={person.name} kind={person.kind} size="xl">
+        <Avatar
+          label=""
+          seed={person.name}
+          src={person.avatar}
+          presence={person.presence}
+          kind={person.kind}
+          size="xl"
+        >
           {person.initials}
         </Avatar>
         <div className="flex flex-col items-center gap-2">
           <p className="font-display text-title-lg">{person.name}</p>
+          {person.status && <p className="break-words text-ink-muted">{person.status}</p>}
           <div className="flex flex-wrap justify-center gap-2">
             {self && <Badge tone="primary">Vous</Badge>}
             {person.kind === 'agent' && <Badge tone="neutral">Agent</Badge>}
+            {person.presence && (
+              <Badge tone="muted">{person.presence === 'active' ? 'En ligne' : 'Absent'}</Badge>
+            )}
           </div>
         </div>
       </div>

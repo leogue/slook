@@ -35,9 +35,9 @@ export type ForwardDialogProps = {
 };
 
 /**
- * Forward a message: pick one conversation, add an optional note, check the quoted copy.
- * Forwarding copies the text to another audience, so a private source is said out loud
- * before sending.
+ * Forward a message: pick one conversation, write a note, check the quoted message.
+ * The server never copies the text: it stores a reference, shown only to people who can
+ * already read the source. A private source is therefore said out loud before sending.
  */
 export function ForwardDialog({
   open,
@@ -79,7 +79,7 @@ export function ForwardDialog({
         className="mt-6 grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!destination) return;
+          if (!destination || !note.trim()) return;
           onForward(destination.id, note.trim());
           onClose();
         }}
@@ -92,8 +92,8 @@ export function ForwardDialog({
 
         {destination && source.private && (
           <Alert tone="warning">
-            Ce message vient de {source.label}, une conversation privée. Les membres de{' '}
-            {destination.label} pourront le lire.
+            Ce message vient de {source.label}, une conversation privée. Sans accès à celle-ci, les
+            membres de {destination.label} ne verront que votre message d’accompagnement.
           </Alert>
         )}
 
@@ -101,7 +101,7 @@ export function ForwardDialog({
           ref={noteField}
           rows={2}
           aria-label="Message d’accompagnement"
-          placeholder="Ajouter un message, si vous le souhaitez"
+          placeholder="Dites pourquoi vous le transférez"
           value={note}
           onChange={(event) => setNote(event.target.value)}
           className="max-h-48 min-h-20 w-full resize-none rounded-md bg-transparent px-4 py-3 text-body-lg text-ink outline-none inset-ring inset-ring-outline-soft transition-shadow duration-150 placeholder:text-ink-muted hover:inset-ring-outline focus-visible:inset-ring-2 focus-visible:inset-ring-focus motion-reduce:transition-none"
@@ -140,7 +140,7 @@ export function ForwardDialog({
               {copied ? 'Lien copié' : 'Copier le lien'}
             </Button>
           </Tooltip>
-          <Button type="submit" disabled={!destination}>
+          <Button type="submit" disabled={!destination || !note.trim()}>
             Transférer
           </Button>
         </div>
@@ -159,6 +159,7 @@ function DestinationIcon({ destination }: { destination: ForwardDestination }) {
           seed={(destination.members?.length ?? 0) > 1 ? destination.label : first.name}
           kind={first.kind}
           size="xs"
+          src={(destination.members?.length ?? 0) > 1 ? undefined : first.avatar}
         >
           {(destination.members?.length ?? 0) > 1 ? destination.members?.length : first.initials}
         </Avatar>

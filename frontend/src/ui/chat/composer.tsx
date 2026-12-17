@@ -5,16 +5,21 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type TextareaHTMLAttributes,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { Avatar } from '../components/avatar';
 import { Button } from '../components/button';
 import { Dialog } from '../components/dialog';
 import { Menu, type MenuHandle } from '../components/menu';
 import { TextField } from '../components/text-field';
+import { floatingItem } from '../internal/floating';
+import { normalize } from './emoji-data';
 import { formatSchedule, nextMondayMorning, tomorrowMorning } from './format';
+import type { ChatAuthor } from './types';
 
 /** Grows a textarea with its content, up to its CSS max-height. */
 export function useAutosize(value: string) {
@@ -46,6 +51,10 @@ export type ComposerProps = Omit<
   /** Controlled draft, e.g. to put back a cancelled scheduled message. */
   value?: string;
   onValueChange?: (value: string) => void;
+  /** People suggested after « @ ». Choosing one writes « @Name ». */
+  mentionable?: ChatAuthor[];
+  /** Lets an empty text be sent, e.g. with a file attached. */
+  allowEmpty?: boolean;
   /** Extra actions on the left of the send button. */
   actions?: ReactNode;
   className?: string;
@@ -65,6 +74,8 @@ export function Composer({
   onSchedule,
   value,
   onValueChange,
+  mentionable,
+  allowEmpty = false,
   actions,
   placeholder,
   className,
@@ -79,13 +90,49 @@ export function Composer({
   const field = useAutosize(text);
   const menu = useRef<MenuHandle>(null);
   const [custom, setCustom] = useState(false);
-  const empty = text.trim().length === 0;
+  const empty = text.trim().length === 0 && !allowEmpty;
+  const listId = useId();
+  const [query, setQuery] = useState<{ start: number; text: string } | null>(null);
+  const [choice, setChoice] = useState(0);
+  const people =
+    query && mentionable
+      ? mentionable
+          .filter((person) => normalize(person.name).includes(normalize(query.text)))
+          .slice(0, 6)
+      : [];
+  const suggesting = people.length > 0;
+
+  // Placed with the new text, before the next key: later, it would land in the middle of a word.
+  const caret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (caret.current === null) return;
+    field.current?.focus();
+    field.current?.setSelectionRange(caret.current, caret.current);
+    caret.current = null;
+  });
+
+  /** « @ » at the start of a word, up to the caret. */
+  function detect(element: HTMLTextAreaElement) {
+    const end = element.selectionStart;
+    const match = /(?:^|\s)@([^\s@]{0,40})$/.exec(element.value.slice(0, end));
+    setQuery(match ? { start: end - (match[1]?.length ?? 0) - 1, text: match[1] ?? '' } : null);
+    setChoice(0);
+  }
+  function mention(person: ChatAuthor | undefined) {
+    if (!person || !query) return;
+    const before = `${text.slice(0, query.start)}@${person.name} `;
+    const after = text.slice(query.start + 1 + query.text.length).replace(/^ /, '');
+    setText(before + after);
+    setQuery(null);
+    caret.current = before.length;
+  }
 
   function send(event?: FormEvent) {
     event?.preventDefault();
     if (empty) return;
     onSend(text.trim());
     setText('');
+    setQuery(null);
     field.current?.focus();
   }
 
@@ -104,18 +151,73 @@ export function Composer({
     <form
       onSubmit={send}
       className={clsx(
-        'flex items-end gap-1 rounded-xl bg-surface-container-high p-2 transition-shadow duration-150 ease-standard focus-within:inset-ring-2 focus-within:inset-ring-focus motion-reduce:transition-none',
+        'relative flex items-end gap-1 rounded-xl bg-surface-container-high p-2 transition-shadow duration-150 ease-standard focus-within:inset-ring-2 focus-within:inset-ring-focus motion-reduce:transition-none',
         className,
       )}
     >
+      {suggesting && (
+        <div
+          id={listId}
+          role="listbox"
+          aria-label="Personnes à mentionner"
+          tabIndex={-1}
+          onMouseDown={(event) => event.preventDefault()}
+          className="absolute bottom-full left-0 z-30 mb-2 flex w-72 max-w-full flex-col gap-0.5 rounded-md bg-surface-overlay p-1.5 shadow-3"
+        >
+          {people.map((person, index) => (
+            // biome-ignore lint/a11y/useKeyWithClickEvents: the text field owns the keyboard
+            // biome-ignore lint/a11y/useFocusableInteractive: options are never focused in this pattern
+            <div
+              key={person.id}
+              id={`${listId}-${index}`}
+              role="option"
+              aria-selected={index === choice}
+              data-active={index === choice}
+              onPointerMove={() => setChoice(index)}
+              onClick={() => mention(person)}
+              className={clsx(floatingItem, 'min-h-10 text-body')}
+            >
+              <Avatar label="" seed={person.name} src={person.avatar} kind={person.kind} size="xs">
+                {person.initials}
+              </Avatar>
+              <span className="truncate">{person.name}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <textarea
         ref={field}
         rows={1}
         aria-label={label}
+        aria-autocomplete={mentionable ? 'list' : undefined}
+        aria-controls={suggesting ? listId : undefined}
+        aria-activedescendant={suggesting ? `${listId}-${choice}` : undefined}
         placeholder={placeholder}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value);
+          if (mentionable) detect(event.target);
+        }}
+        onBlur={() => setQuery(null)}
         onKeyDown={(event) => {
+          if (suggesting && !event.nativeEvent.isComposing) {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              const step = event.key === 'ArrowDown' ? 1 : -1;
+              setChoice((current) => (current + step + people.length) % people.length);
+              return;
+            }
+            if (event.key === 'Enter' || event.key === 'Tab') {
+              event.preventDefault();
+              mention(people[choice]);
+              return;
+            }
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              setQuery(null);
+              return;
+            }
+          }
           if (isSendKey(event)) send(event);
         }}
         className="max-h-60 min-h-10 flex-1 resize-none bg-transparent px-3 py-2 text-body-lg text-ink outline-none placeholder:text-ink-muted"

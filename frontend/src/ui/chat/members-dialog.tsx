@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Avatar } from '../components/avatar';
 import { Badge } from '../components/badge';
 import { Dialog } from '../components/dialog';
@@ -16,6 +16,8 @@ export type MembersDialogProps = {
   selfId?: string;
   /** Opens the member's profile; the dialog closes first. */
   onSelect: (member: ChatAuthor) => void;
+  /** Extra actions under the list, e.g. « Ajouter des membres ». */
+  children?: ReactNode;
 };
 
 /** People of a conversation, searchable by name; a row opens the person's profile. */
@@ -26,6 +28,7 @@ export function MembersDialog({
   members,
   selfId,
   onSelect,
+  children,
 }: MembersDialogProps) {
   const [query, setQuery] = useState('');
 
@@ -74,7 +77,14 @@ export function MembersDialog({
                   }}
                   className="state-layer focus-ring flex w-full items-center gap-3 rounded-md px-3 py-2 text-left"
                 >
-                  <Avatar label="" seed={member.name} kind={member.kind} size="sm">
+                  <Avatar
+                    label=""
+                    seed={member.name}
+                    src={member.avatar}
+                    presence={member.presence}
+                    kind={member.kind}
+                    size="sm"
+                  >
                     {member.initials}
                   </Avatar>
                   <span className="min-w-0 flex-1 truncate text-body-lg text-ink">
@@ -90,6 +100,7 @@ export function MembersDialog({
             ))}
           </ul>
         )}
+        {children}
       </div>
     </Dialog>
   );

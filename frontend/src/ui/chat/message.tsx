@@ -1,7 +1,10 @@
 import { clsx } from 'clsx';
 import {
+  Bookmark,
+  BookmarkSolid,
   ChatLines,
   Copy,
+  Download,
   EditPencil,
   Link,
   MoreHoriz,
@@ -18,7 +21,8 @@ import { EmojiAddIcon } from '../internal/emoji-add-icon';
 import { ForwardIcon } from '../internal/forward-icon';
 import { UnreadIcon } from '../internal/unread-icon';
 import { isSendKey, useAutosize } from './composer';
-import { formatReplies, formatTime, ofName } from './format';
+import { formatBytes, formatReplies, formatTime, ofName } from './format';
+import { MessageText } from './message-text';
 import { Reactions } from './reactions';
 import type { BubblePosition, ChatAuthor, ChatForward, ChatMessage } from './types';
 
@@ -57,6 +61,8 @@ export type MessageProps = {
   onEdit?: (text: string) => void;
   onDelete?: () => void;
   onRetry?: () => void;
+  /** Gives up on a message that could not be sent. */
+  onDiscard?: () => void;
   /** Opens the forward dialog for this message. */
   onForward?: () => void;
   /** Copies a link to this message. */
@@ -67,6 +73,16 @@ export type MessageProps = {
   onMarkUnread?: () => void;
   /** Pins or unpins the message in its conversation. */
   onTogglePin?: () => void;
+  /** Adds the message to the current user's private list, or removes it. */
+  onToggleSave?: () => void;
+  /** Deletes someone else's message, for those who moderate the conversation. */
+  onModerate?: () => void;
+  onDownload?: (fileId: string) => void;
+  /** Opens the original of a forwarded message. */
+  onOpenForwarded?: () => void;
+  /** Names behind a reaction, loaded on hover or focus. */
+  peopleOf?: (emoji: string) => string | undefined;
+  onPeekReaction?: (emoji: string) => void;
   /** Opens the author's profile; makes the avatar and the name clickable. */
   onOpenProfile?: () => void;
 };
@@ -89,11 +105,18 @@ export function Message({
   onEdit,
   onDelete,
   onRetry,
+  onDiscard,
   onForward,
   onCopyLink,
   onCopyText,
   onMarkUnread,
   onTogglePin,
+  onToggleSave,
+  onModerate,
+  onDownload,
+  onOpenForwarded,
+  peopleOf,
+  onPeekReaction,
   onOpenProfile,
 }: MessageProps) {
   const [editing, setEditing] = useState(false);
@@ -102,6 +125,7 @@ export function Message({
   const deleted = message.text === null;
   const header = position === 'single' || position === 'first';
   const held = pinned || active;
+  const isPinned = Boolean(message.pinned || message.pinnedBy);
 
   const canEdit = own && onEdit !== undefined && !deleted;
   const canDelete = own && onDelete !== undefined && !deleted;
@@ -141,9 +165,25 @@ export function Message({
     ...(onTogglePin && !deleted
       ? ([
           'separator',
-          message.pinnedBy
+          isPinned
             ? { label: 'Retirer l’épingle', icon: PinSlash, shortcut: 'P', onSelect: onTogglePin }
             : { label: 'Épingler sur le canal', icon: Pin, shortcut: 'P', onSelect: onTogglePin },
+        ] as MenuItem[])
+      : []),
+    ...(onToggleSave && !deleted
+      ? [
+          {
+            label: message.saved ? 'Retirer des enregistrés' : 'Enregistrer pour plus tard',
+            icon: message.saved ? BookmarkSolid : Bookmark,
+            shortcut: 'S',
+            onSelect: onToggleSave,
+          },
+        ]
+      : []),
+    ...(!own && onModerate && !deleted
+      ? ([
+          'separator',
+          { label: 'Supprimer en modération…', icon: Trash, onSelect: onModerate, danger: true },
         ] as MenuItem[])
       : []),
     ...(canDelete
@@ -176,12 +216,18 @@ export function Message({
                 author.kind === 'agent' ? 'rounded-sm' : 'rounded-pill',
               )}
             >
-              <Avatar label="" seed={author.name} kind={author.kind} size="md">
+              <Avatar label="" seed={author.name} src={author.avatar} kind={author.kind} size="md">
                 {author.initials}
               </Avatar>
             </button>
           ) : (
-            <Avatar label={author.name} kind={author.kind} size="md" className="mt-0.5">
+            <Avatar
+              label={author.name}
+              src={author.avatar}
+              kind={author.kind}
+              size="md"
+              className="mt-0.5"
+            >
               {author.initials}
             </Avatar>
           )
@@ -196,10 +242,12 @@ export function Message({
       </div>
 
       <div className="flex min-w-0 flex-col gap-1">
-        {message.pinnedBy && !deleted && (
+        {isPinned && !deleted && (
           <p className="flex items-center gap-1 text-label-sm text-ink-muted [&_.icon]:size-3.5">
             <Pin className="icon text-primary" aria-hidden="true" />
-            Épinglé par {authorOf?.(message.pinnedBy)?.name ?? 'un membre'}
+            {message.pinnedBy
+              ? `Épinglé par ${authorOf?.(message.pinnedBy)?.name ?? 'un membre'}`
+              : 'Épinglé'}
           </p>
         )}
         {header && (
@@ -244,7 +292,11 @@ export function Message({
                 message.status === 'sending' && 'opacity-60',
               )}
             >
-              {deleted ? 'Ce message a été supprimé.' : message.text}
+              {deleted ? (
+                'Ce message a été supprimé.'
+              ) : (
+                <MessageText text={message.text ?? ''} mentions={message.mentions} />
+              )}
               {message.edited && !deleted && (
                 <span className="ml-1.5 text-label-sm text-ink-muted">(modifié)</span>
               )}
@@ -256,8 +308,25 @@ export function Message({
           <ForwardedQuote
             forward={message.forwarded}
             author={authorOf?.(message.forwarded.authorId)}
+            onOpen={onOpenForwarded}
           />
         )}
+
+        {!deleted &&
+          message.files?.map((file) => (
+            <button
+              key={file.id}
+              type="button"
+              onClick={() => onDownload?.(file.id)}
+              className="state-layer motion-shape focus-ring flex w-fit items-center gap-3 rounded-md bg-surface-container px-4 py-2.5 text-left enabled:active:rounded-sm"
+            >
+              <Download className="icon text-primary" aria-hidden="true" />
+              <span className="grid">
+                <span className="text-label text-ink">Télécharger le fichier</span>
+                <span className="text-label-sm text-ink-muted">{formatBytes(file.bytes)}</span>
+              </span>
+            </button>
+          ))}
 
         {message.status === 'sending' && (
           <p className="text-label-sm text-ink-muted" aria-live="polite">
@@ -276,6 +345,11 @@ export function Message({
                 Réessayer
               </button>
             )}
+            {onDiscard && (
+              <button type="button" onClick={onDiscard} className="focus-ring rounded-xs underline">
+                Abandonner
+              </button>
+            )}
           </p>
         )}
 
@@ -283,6 +357,8 @@ export function Message({
           reactions={message.reactions}
           onToggle={onToggleReaction}
           onAdd={deleted ? undefined : onPickReaction}
+          peopleOf={peopleOf}
+          onPeek={onPeekReaction}
         />
 
         {message.thread && message.thread.count > 0 && onOpenThread && (
@@ -429,6 +505,7 @@ export function ThreadSummary({ count, lastAt, authors, onOpen }: ThreadSummaryP
           <Avatar
             key={author.id}
             label={author.name}
+            src={author.avatar}
             kind={author.kind}
             size="xs"
             className="ring-2 ring-surface"
@@ -448,15 +525,16 @@ export type ForwardedQuoteProps = {
   author?: ChatAuthor;
   /** Long texts are cut after four lines, e.g. in the forward dialog preview. */
   clamp?: boolean;
+  onOpen?: () => void;
 };
 
 /** The forwarded message, quoted with its author, source and time. Text stays text. */
-export function ForwardedQuote({ forward, author, clamp = false }: ForwardedQuoteProps) {
+export function ForwardedQuote({ forward, author, clamp = false, onOpen }: ForwardedQuoteProps) {
   return (
     <figure className="flex flex-col gap-1.5 rounded-md bg-surface-container px-4 py-3 inset-ring inset-ring-outline-soft">
       <figcaption className="flex min-w-0 items-center gap-2">
         {author && (
-          <Avatar label="" seed={author.name} kind={author.kind} size="xs">
+          <Avatar label="" seed={author.name} src={author.avatar} kind={author.kind} size="xs">
             {author.initials}
           </Avatar>
         )}
@@ -464,6 +542,15 @@ export function ForwardedQuote({ forward, author, clamp = false }: ForwardedQuot
         <span className="truncate text-label-sm text-ink-muted">
           dans {forward.source} · {formatTime(forward.sentAt)}
         </span>
+        {onOpen && (
+          <button
+            type="button"
+            onClick={onOpen}
+            className="focus-ring ml-auto shrink-0 cursor-pointer rounded-xs text-label-sm text-primary underline-offset-2 hover:underline"
+          >
+            Voir l’original
+          </button>
+        )}
       </figcaption>
       <blockquote
         className={clsx(

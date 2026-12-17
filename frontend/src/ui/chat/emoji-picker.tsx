@@ -211,6 +211,7 @@ export function EmojiPicker({ anchor, onPick, onClose }: EmojiPickerProps) {
       style={{
         left: placement?.left ?? 0,
         top: placement?.top ?? 0,
+        maxHeight: placement?.maxHeight,
         transformOrigin: placement?.origin,
         visibility: placement ? 'visible' : 'hidden',
       }}
