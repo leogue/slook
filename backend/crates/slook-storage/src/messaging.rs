@@ -1,4 +1,5 @@
 //! Workspace-scoped conversations. Only the authenticated account crosses the API boundary.
+mod imports;
 mod members;
 mod missions;
 use super::begin_scope;

@@ -1,6 +1,9 @@
 """Optional disposable Chrome + WebAuthn test. Run from the repository root."""
 
+import base64
+import io
 import pathlib
+import zipfile
 import secrets
 import subprocess
 import time
@@ -18,6 +21,16 @@ def compose(*args, capture=False):
         ['docker', 'compose', '-p', PROJECT, '-f', 'compose.dev.yaml', *args],
         cwd=ROOT, check=True, text=True, capture_output=capture,
     )
+
+
+def synthetic_archive():
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('users.json', '[{"id":"U1"}]')
+        archive.writestr('channels.json', '[{"id":"C1","name":"demo"}]')
+        archive.writestr('demo/test.json', '[{"type":"message","user":"U1",'
+                         '"ts":"1700000000.000001","text":"Synthetic history"}]')
+    return base64.b64encode(data.getvalue()).decode('ascii')
 
 
 def run():
@@ -47,6 +60,7 @@ def run():
         result = compose('run', '--rm', '--no-deps', '-T', 'migrate', 'cargo',
                          'run', '--locked', '-p', 'slook-server', '--', 'init', capture=True)
         args = [line.split(': ')[-1] for line in result.stdout.strip().splitlines()[-3:]]
+        args.append(synthetic_archive())
         page.evaluate(pathlib.Path(__file__).with_name('browser.js').read_text(), args)
         browser.close()
         print('PASS: Chrome WebAuthn, messaging, search, WebSocket and logout')

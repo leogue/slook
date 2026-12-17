@@ -34,7 +34,25 @@ async fn posts_replies_revisions_and_revocation() {
     let repeat = Workspace::new(&app2, HUMAN.try_into().unwrap(), workspace(A));
     let bob = Workspace::new(&app2, OTHER.try_into().unwrap(), workspace(A));
     let other = Workspace::new(&app, HUMAN.try_into().unwrap(), workspace(B));
+    let plan = serde_json::json!({"version":1,"users":{"UA":false},"channels":{"CA":"Demo"},"messages":[{"text":"hidden"}],"skipped_events":0});
+    assert_eq!(bob.stage_slack("TA", &plan).await, Err(Error::Invisible));
+    let (a, b) = tokio::join!(
+        alice.stage_slack("TA", &plan),
+        repeat.stage_slack("TA", &plan)
+    );
+    let report = a.unwrap();
+    assert_eq!(report, b.unwrap());
+    assert!(!report.to_string().contains("hidden"));
+    let batch: Uuid = serde_json::from_value(report["id"].clone()).unwrap();
+    assert_eq!(other.slack_batch(batch, false).await, Err(Error::Invisible));
+    assert_eq!(bob.slack_batch(batch, true).await, Err(Error::Invisible));
+    assert_eq!(alice.stage_slack("TB", &plan).await, Err(Error::Conflict));
+    assert_eq!(alice.slack_batch(batch, false).await.unwrap(), report);
+    assert!(alice.channels().await.unwrap().is_empty());
+    alice.slack_batch(batch, true).await.unwrap();
+    assert_eq!(alice.slack_batch(batch, false).await, Err(Error::Invisible));
     let public = alice.create("Public", false).await.unwrap();
+    assert_eq!(alice.stage_slack("TA", &plan).await, Err(Error::Conflict));
     let private = alice.create("Private", true).await.unwrap();
     assert_eq!(bob.channels().await.unwrap().len(), 1);
     assert!(other.channels().await.unwrap().is_empty());

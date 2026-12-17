@@ -9,7 +9,7 @@ use unicode_normalization::UnicodeNormalization;
 use zip::{CompressionMethod, ZipArchive};
 
 const MAX_ARCHIVE: u64 = 32 * 1024 * 1024;
-pub(super) struct Archive {
+pub(crate) struct Archive {
     zip: ZipArchive<Cursor<Vec<u8>>>,
     root: Vec<String>,
     channels: BTreeMap<String, Vec<String>>,
@@ -25,6 +25,9 @@ impl Archive {
         file.take(MAX_ARCHIVE + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| Io)?;
+        Self::from_bytes(bytes, started, MAX_TOTAL)
+    }
+    pub(crate) fn from_bytes(bytes: Vec<u8>, started: Instant, limit: u64) -> Result<Self> {
         if bytes.len() as u64 > MAX_ARCHIVE {
             return Err(Invalid("ARCHIVE_LIMIT"));
         }
@@ -43,7 +46,7 @@ impl Archive {
         let mut root = Vec::new();
         let mut channels = BTreeMap::<String, Vec<String>>::new();
         let mut seen = HashSet::new();
-        let mut remaining = MAX_TOTAL;
+        let mut remaining = limit;
         for index in 0..zip.len() {
             check_time(started)?;
             let item = zip
