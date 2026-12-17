@@ -2,6 +2,7 @@
 mod attachments;
 mod channels;
 pub mod files;
+pub mod groups;
 mod imports;
 mod members;
 mod missions;
@@ -217,7 +218,9 @@ impl<'a> Workspace<'a> {
             'role',CASE WHEN c.kind IN ('public_channel','private_channel') AND p.principal_id IS NOT NULL THEN
                 CASE WHEN c.creator_id=p.principal_id THEN 'owner' WHEN p.manager THEN 'manager' ELSE 'participant' END END,
             'favorite',p.favorite,'section',p.section,'can_post',p.principal_id IS NOT NULL AND NOT c.archived
-                AND (c.posting='participants' OR p.manager OR c.creator_id=p.principal_id),
+                AND (c.posting='participants' OR p.manager OR c.creator_id=p.principal_id OR slook.group_right(c.org_id,c.id,p.principal_id,false)),
+            'can_moderate',p.principal_id IS NOT NULL AND NOT c.archived AND c.kind IN ('public_channel','private_channel')
+                AND (p.manager OR c.creator_id=p.principal_id OR slook.group_right(c.org_id,c.id,p.principal_id,true)),
             'joined',p.principal_id IS NOT NULL,'read_seq',p.read_seq,'muted',p.muted,'last_seq',c.last_seq,
             'unread',CASE WHEN p.principal_id IS NOT NULL THEN (SELECT count(*) FROM slook.message m
               WHERE m.org_id=c.org_id AND m.conversation_id=c.id AND m.seq>p.read_seq
@@ -261,10 +264,10 @@ impl<'a> Workspace<'a> {
         id: Uuid,
     ) -> Result<(Conversation, HumanAccess)> {
         // Each joined relation is also independently restricted by RLS.
-        let (kind, archived, actor, role, joined, posting, manager) =
+        let (kind, archived, actor, role, joined, posting, grant) =
             sqlx::query_as::<_, (String, bool, Uuid, String, bool, String, bool)>(
                 "SELECT c.kind,c.archived,p.id,CASE WHEN p.guest THEN 'guest' ELSE p.org_role END,x.principal_id IS NOT NULL,c.posting,
-                coalesce(x.manager OR c.creator_id=x.principal_id,false)
+                coalesce(x.manager OR c.creator_id=x.principal_id OR slook.group_right(c.org_id,c.id,x.principal_id,false),false)
              FROM slook.conversation c JOIN slook.principal p ON p.org_id=c.org_id
              LEFT JOIN slook.participant x ON (x.org_id,x.conversation_id,x.principal_id)=(c.org_id,c.id,p.id)
              WHERE c.org_id=$1 AND c.workspace_id=$2 AND c.id=$3 AND p.account_id=$4",
@@ -327,7 +330,7 @@ impl<'a> Workspace<'a> {
                 principal,
                 resource: self.key,
             }),
-            management: manager.then_some(Membership {
+            publication_grant: grant.then_some(Membership {
                 principal,
                 resource: key,
             }),
@@ -397,7 +400,7 @@ impl<'a> Workspace<'a> {
             })?;
         hash.update(post.text().as_bytes());
         let id = sqlx::query_scalar(
-            "SELECT slook.publish_enriched($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
+            "SELECT slook.publish_group($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
         )
         .bind(self.org())
         .bind(self.id())
@@ -413,6 +416,7 @@ impl<'a> Workspace<'a> {
         .bind(extras.reference.map(|r| r.version))
         .bind(extras.mentions)
         .bind(extras.mention_channel)
+        .bind(extras.mention_group_id)
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;

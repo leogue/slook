@@ -137,9 +137,71 @@ async fn team_lifecycle() {
     assert!(bob.team_list(Report::Events(None)).await.is_err());
     assert!(bob.team_list(Report::Invitations).await.is_err());
     assert!(bob.team_list(Report::Suspended).await.is_err());
+    use slook_storage::messaging::{groups::Change, tools::Extras};
+    let g = key(410);
+    assert!(bob.change_group(g, Change::Create("design")).await.is_err());
+    alice
+        .change_group(g, Change::Create("design"))
+        .await
+        .unwrap();
+    assert_eq!(
+        alice.change_group(key(411), Change::Create("design")).await,
+        Err(Error::Conflict)
+    );
+    assert!(other.change_group(g, Change::Delete).await.is_err());
+    assert!(other.groups().await.unwrap().is_empty());
+    assert!(guest.groups().await.unwrap().is_empty());
+    assert!(alice.change_group(g, Change::Add(guest_id)).await.is_err());
+    alice.change_group(g, Change::Add(key(10))).await.unwrap();
+    alice
+        .change_group(g, Change::Rename("studio"))
+        .await
+        .unwrap();
+    assert_eq!(bob.groups().await.unwrap()[0]["handle"], "studio");
+    alice.grant_group(private, g, true, false).await.unwrap();
+    assert!(bob.group_permissions(private).await.unwrap().is_empty());
+    assert!(other.group_permissions(private).await.unwrap().is_empty());
+    assert!(bob.head(private).await.is_err());
+    assert!(bob.grant_group(private, g, true, true).await.is_err());
+    alice.channel_member(private, key(10), true).await.unwrap();
+    let mention = || Extras {
+        mention_group_id: Some(g),
+        ..Extras::default()
+    };
+    let msg = alice
+        .publish(private, key(412), None, "update".into(), mention())
+        .await
+        .unwrap();
+    assert_eq!(
+        bob.message(private, msg).await.unwrap()["mentions"][0],
+        key(10).to_string()
+    );
+    assert_eq!(bob.inbox(None).await.unwrap()[0]["reason"], "mention");
+    assert_eq!(bob.group_permissions(private).await.unwrap().len(), 1);
+    alice
+        .change_group(g, Change::Remove(key(10)))
+        .await
+        .unwrap();
+    assert_eq!(
+        alice
+            .publish(private, key(412), None, "update".into(), mention())
+            .await,
+        Ok(msg)
+    );
+    assert_eq!(
+        alice.post(private, key(412), None, "update".into()).await,
+        Err(Error::Conflict)
+    );
+    alice.change_group(g, Change::Add(key(10))).await.unwrap();
     alice.team_action(key(10), Action::Admin).await.unwrap();
     alice.channel_member(private, key(10), true).await.unwrap();
     alice.team_action(key(10), Action::Suspend).await.unwrap();
+    assert!(bob.groups().await.unwrap().is_empty());
+    assert!(bob.group_permissions(private).await.unwrap().is_empty());
+    assert_eq!(
+        alice.groups().await.unwrap()[0]["members"],
+        serde_json::json!([])
+    );
     assert!(bob.members().await.is_err());
     assert!(bob.head(private).await.is_err());
     assert!(bob.avatar(ACTOR).await.is_err());

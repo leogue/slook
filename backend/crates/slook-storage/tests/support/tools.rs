@@ -20,6 +20,7 @@ pub(super) async fn exercise(alice: &Workspace<'_>, bob: &Workspace<'_>, other: 
         }),
         mentions: vec![key(10)],
         mention_channel: false,
+        mention_group_id: None,
     };
     assert_eq!(
         bob.publish(public, key(202), None, "no".into(), extras(true))

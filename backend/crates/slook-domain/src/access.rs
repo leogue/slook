@@ -79,8 +79,8 @@ pub struct HumanAccess {
     pub principal: Principal,
     pub workspace: Option<Membership<WorkspaceKey>>,
     pub conversation: Option<Membership<ConversationKey>>,
-    /// A channel owner or delegated manager, never an organization-wide override.
-    pub management: Option<Membership<ConversationKey>>,
+    /// Owner, manager or group publisher. This does not authorize administration.
+    pub publication_grant: Option<Membership<ConversationKey>>,
 }
 
 impl HumanAccess {
@@ -132,7 +132,7 @@ impl HumanAccess {
             && self.can_read(conversation)
             && self.participates_in(conversation.key)
             && (conversation.posting == crate::channel::Posting::Participants
-                || self.management == self.conversation))
+                || self.publication_grant == self.conversation))
             .then_some(self.principal.key)
     }
 }

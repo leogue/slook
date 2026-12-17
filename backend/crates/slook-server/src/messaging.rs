@@ -8,6 +8,7 @@ use slook_storage::messaging::{Error, Workspace};
 mod attachments;
 mod channels;
 mod files;
+mod groups;
 mod imports;
 mod index;
 mod members;
@@ -21,6 +22,7 @@ pub(super) fn routes() -> Router<App> {
         .merge(attachments::routes())
         .merge(channels::routes())
         .merge(files::routes())
+        .merge(groups::routes())
         .merge(imports::routes())
         .merge(index::routes())
         .merge(members::routes())
@@ -206,6 +208,7 @@ struct NewMessage {
     mentions: Vec<Uuid>,
     #[serde(default)]
     mention_channel: bool,
+    mention_group_id: Option<Uuid>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -253,6 +256,7 @@ async fn send(
                     }),
                 mentions: body.mentions,
                 mention_channel: body.mention_channel,
+                mention_group_id: body.mention_group_id,
             },
         )
         .await

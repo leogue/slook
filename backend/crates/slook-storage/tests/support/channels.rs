@@ -123,13 +123,42 @@ async fn channel_administration() {
     let posted = bob.post(c, key(304), None, "news".into()).await.unwrap();
     assert_eq!(bob.moderate(c, m, 1).await, Err(Error::Invisible));
     assert_eq!(carol.moderate(c, posted, 1).await, Err(Error::Invisible));
+    use slook_storage::messaging::groups::Change as Group;
+    let g = key(306);
+    alice
+        .change_group(g, Group::Create("publishers"))
+        .await
+        .unwrap();
+    alice.change_group(g, Group::Add(key(31))).await.unwrap();
+    assert!(bob.grant_group(c, g, true, true).await.is_err());
+    alice.grant_group(c, g, true, false).await.unwrap();
+    assert_eq!(carol.channel(c).await.unwrap()["can_post"], true);
+    let delegated = carol
+        .post(c, key(307), None, "delegated".into())
+        .await
+        .unwrap();
+    assert!(carol.configure(c, 7, edit()).await.is_err());
+    alice.grant_group(c, g, false, true).await.unwrap();
+    assert!(carol.revise(c, delegated, 1, Some("no")).await.is_err());
+    assert!(carol.moderate(c, posted, 1).await.is_err());
+    alice.change_group(g, Group::Delete).await.unwrap();
+    assert!(carol.group_permissions(c).await.unwrap().is_empty());
+    assert_eq!(carol.channel(c).await.unwrap()["can_moderate"], false);
     assert_eq!(bob.moderate(c, msg, 2).await, Err(Error::Stale));
     assert_eq!(bob.moderate(c, msg, 1).await, Ok(2));
     assert_eq!(carol.message(c, msg).await, Err(Error::Invisible));
+    alice
+        .change_group(g, Group::Create("moderators"))
+        .await
+        .unwrap();
+    alice.change_group(g, Group::Add(key(10))).await.unwrap();
+    alice.grant_group(c, g, false, true).await.unwrap();
     bob.channel_member(c, key(31), false).await.unwrap();
     assert_eq!(carol.channel(c).await, Err(Error::Invisible));
     assert_eq!(alice.configure(c, 7, Change::Demote(b)).await, Ok(8));
     assert_eq!(bob.configure(c, 8, edit()).await, Err(Error::Invisible));
+    assert_eq!(bob.moderate(c, delegated, 1).await, Ok(2));
+    alice.grant_group(c, g, false, false).await.unwrap();
     assert_eq!(
         bob.channel_member(c, key(31), true).await,
         Err(Error::Invisible)
