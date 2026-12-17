@@ -2,6 +2,8 @@ use super::{A, ACTOR, B, HUMAN, OTHER, WORKSPACE, key, migrations, pool, scope, 
 use slook_domain::ids::WorkspaceKey;
 use slook_storage::messaging::{Error, Workspace};
 use uuid::Uuid;
+#[path = "tools.rs"]
+mod tools;
 
 fn workspace(org: Uuid) -> WorkspaceKey {
     WorkspaceKey {
@@ -958,4 +960,5 @@ async fn posts_replies_revisions_and_revocation() {
         alice.messages(direct, 0, None, None).await,
         Err(Error::Invisible)
     );
+    tools::exercise(&alice, &bob, &other).await;
 }

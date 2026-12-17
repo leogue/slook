@@ -91,7 +91,10 @@ async ([org, workspace, code, archive, pdf]) => {
     check(evidence.sources[0].message_id === root.id, 'private evidence');
     const reply = await send(crypto.randomUUID(), 'Answer', first.thread_id);
     await request('PATCH', item, { text: 'Edited' }, 200, { 'If-Match': '"1"' });
+    check((await request('GET', item + '/edits'))[0].text === 'Hello', 'own edit history');
+    check((await request('GET', item + '/reactions/eyes'))[0].self, 'reaction detail');
     await request('DELETE', item, undefined, 200, { 'If-Match': '"2"' });
+    check(!(await request('GET', item + '/edits')).length, 'purged history');
     await waitSeq(5);
     check((await request('GET', job)).state === 'needs_review', 'obsolete citation');
     const results = await request('POST', base + '/search', { q: 'answer' });
@@ -166,6 +169,27 @@ async ([org, workspace, code, archive, pdf]) => {
     await request('DELETE', indexPath, undefined, 204);
     check(!(await pdfSearch()).length && !(await semanticSearch()).length, 'withdraw PDF');
     await request('DELETE', `${filePath}/${documentFile.id}`, undefined, 204);
+    const permalink = `${messages}/${related.id}`;
+    const original = await request('GET', permalink);
+    const reference = { kind: 'quote', message_id: related.id, version: 1 };
+    const quote = await request('POST', messages, { text: 'Comment', reference, mentions: [original.author_id] }, 201,
+        { 'Idempotency-Key': crypto.randomUUID() });
+    const quoted = await request('GET', `${messages}/${quote.id}`);
+    check(quoted.reference.message_id === related.id && quoted.mentions[0] === original.author_id, 'quote and mention');
+    await request('PUT', permalink + '/save', undefined, 204);
+    await request('PUT', permalink + '/pin', undefined, 204);
+    check((await request('GET', base + '/saved'))[0].id === original.id, 'private bookmark');
+    check((await request('GET', path + '/pins'))[0].id === original.id, 'pin');
+    const follow = `${path}/threads/${original.thread_id}/follow`;
+    await request('PUT', follow, undefined, 204);
+    check((await request('GET', base + '/following'))[0].thread_id === original.thread_id, 'watch');
+    const draft = path + '/draft';
+    const { revision } = await request('PUT', draft, { text: 'Draft' });
+    check((await request('GET', draft)).revision === revision, 'draft');
+    await request('PUT', draft, { text: 'Old tab' }, 412);
+    await request('DELETE', draft, undefined, 204, { 'If-Match': `"${revision}"` });
+    await request('GET', draft, undefined, 404);
+    for (const url of [follow, permalink + '/save', permalink + '/pin']) await request('DELETE', url, undefined, 204);
     const keys = await request('GET', '/v1/me/passkeys');
     await request('DELETE', '/v1/me/passkeys/' + keys.ids[0], undefined, 409);
     await auth('logout', {}, 204);
