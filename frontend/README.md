@@ -29,7 +29,17 @@ La dernière commande ne sert qu’une fois : elle affiche le code d’enrôleme
 
 ### Plusieurs comptes en local
 
-Une fois le propriétaire connecté une fois :
+Une fois le propriétaire connecté une fois, une entreprise fictive complète (huit personnes, sept canaux dont un privé, fils, réactions, épingles, messages directs et mentions vers vous) :
+
+```sh
+sh infra/dev/demo.sh seed               # une seule fois par base locale
+sh infra/dev/demo.sh open               # une fenêtre Chrome connectée par personne
+sh infra/dev/demo.sh open ines hugo     # seulement ces personnes ; « list » pour les noms
+```
+
+Il faut `uv` et Google Chrome. Chaque personne a une passkey logicielle dont la clé est gardée dans `~/.slook-demo.json` (lisible par vous seul), pour la reconnecter à chaque `open`. Ces clés n’ouvrent que les comptes fictifs de la base jetable. Après une réinitialisation de la base, supprimer ce fichier avant `seed`.
+
+Pour inscrire vous-même des personnes avec de vraies passkeys :
 
 ```sh
 sh infra/dev/people.sh                      # Alice Martin, Bruno Lefèvre, Chloé Garnier
