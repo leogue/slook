@@ -7,6 +7,7 @@ mod imports;
 mod members;
 mod missions;
 mod projections;
+pub mod sync;
 pub mod team;
 pub mod tools;
 use super::begin_scope;
@@ -30,6 +31,7 @@ pub enum Error {
     Invalid,
     Conflict,
     Stale,
+    Expired,
     Unavailable,
 }
 pub type Result<T> = std::result::Result<T, Error>;
@@ -58,6 +60,9 @@ pub struct Workspace<'a> {
 impl<'a> Workspace<'a> {
     pub fn new(pool: &'a PgPool, account: AccountId, key: WorkspaceKey) -> Self {
         Self { pool, account, key }
+    }
+    pub fn account(&self) -> AccountId {
+        self.account
     }
     fn org(&self) -> Uuid {
         self.key.org.into()
@@ -217,7 +222,7 @@ impl<'a> Workspace<'a> {
             'topic',c.topic,'description',c.description,'settings_version',c.settings_version,'posting',c.posting,
             'role',CASE WHEN c.kind IN ('public_channel','private_channel') AND p.principal_id IS NOT NULL THEN
                 CASE WHEN c.creator_id=p.principal_id THEN 'owner' WHEN p.manager THEN 'manager' ELSE 'participant' END END,
-            'favorite',p.favorite,'section',p.section,'can_post',p.principal_id IS NOT NULL AND NOT c.archived
+            'favorite',p.favorite,'section',p.section,'alerts',p.alerts,'can_post',p.principal_id IS NOT NULL AND NOT c.archived
                 AND (c.posting='participants' OR p.manager OR c.creator_id=p.principal_id OR slook.group_right(c.org_id,c.id,p.principal_id,false)),
             'can_moderate',p.principal_id IS NOT NULL AND NOT c.archived AND c.kind IN ('public_channel','private_channel')
                 AND (p.manager OR c.creator_id=p.principal_id OR slook.group_right(c.org_id,c.id,p.principal_id,true)),

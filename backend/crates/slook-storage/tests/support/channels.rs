@@ -38,7 +38,7 @@ async fn channel_administration() {
     assert_eq!(other.channel(c).await, Err(Error::Invisible));
     assert_eq!(other.configure(c, 1, edit()).await, Err(Error::Invisible));
     assert_eq!(
-        other.organize(c, Some(true), None).await,
+        other.organize(c, Some(true), None, None).await,
         Err(Error::Invisible)
     );
     assert_eq!(other.moderate(c, m, 1).await, Err(Error::Invisible));
@@ -65,7 +65,9 @@ async fn channel_administration() {
     );
     assert_eq!(bob.message(c, m).await.unwrap()["text"], "citrus");
     bob.join(c).await.unwrap();
-    bob.organize(c, Some(true), Some(" Focus ")).await.unwrap();
+    bob.organize(c, Some(true), Some(" Focus "), None)
+        .await
+        .unwrap();
     assert_eq!(bob.channel(c).await.unwrap()["section"], "Focus");
     assert_eq!(alice.channel(c).await.unwrap()["favorite"], false);
     assert_eq!(alice.channel(c).await.unwrap()["section"], "");
@@ -185,7 +187,7 @@ async fn channel_administration() {
     alice.leave(c).await.unwrap();
     assert_eq!(alice.channel(c).await, Err(Error::Invisible));
     assert_eq!(
-        alice.organize(c, Some(true), None).await,
+        alice.organize(c, Some(true), None, None).await,
         Err(Error::Invisible)
     );
     assert_eq!(bob.configure(c, 11, Change::Archive).await, Ok(12));

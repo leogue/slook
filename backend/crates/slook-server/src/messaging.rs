@@ -13,11 +13,12 @@ mod imports;
 mod index;
 mod members;
 mod missions;
+mod sync;
 mod team;
 mod tools;
 pub(super) use members::workspaces;
 
-pub(super) fn routes() -> Router<App> {
+pub(super) fn routes(app: &App) -> Router<App> {
     Router::new()
         .merge(attachments::routes())
         .merge(channels::routes())
@@ -27,6 +28,7 @@ pub(super) fn routes() -> Router<App> {
         .merge(index::routes())
         .merge(members::routes())
         .merge(missions::routes())
+        .merge(sync::routes())
         .merge(tools::routes())
         .merge(team::routes())
         .route("/search", post(search))
@@ -46,14 +48,19 @@ pub(super) fn routes() -> Router<App> {
             "/channels/{channel}/messages/{message}/reactions/{emoji}",
             get(tools::reactors).put(reaction).delete(reaction),
         )
+        .route_layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            crate::live::notify,
+        ))
 }
 
-fn status(err: Error) -> StatusCode {
+pub(super) fn status(err: Error) -> StatusCode {
     match err {
         Error::Invisible => StatusCode::NOT_FOUND,
         Error::Invalid => StatusCode::UNPROCESSABLE_ENTITY,
         Error::Conflict => StatusCode::CONFLICT,
         Error::Stale => StatusCode::PRECONDITION_FAILED,
+        Error::Expired => StatusCode::GONE,
         Error::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
@@ -191,11 +198,12 @@ async fn read_state(
     Path(t): Path<Target>,
     Json(body): Json<ReadState>,
 ) -> Api<Json<Value>> {
-    let read = scope(&app, &headers, t.org, t.workspace)
-        .await?
+    let ws = scope(&app, &headers, t.org, t.workspace).await?;
+    let read = ws
         .read_state(t.channel, body.read_seq, body.muted)
         .await
         .map_err(status)?;
+    app.live.own(t.org, t.workspace, &ws);
     Ok(Json(json!({"read_seq":read})))
 }
 #[derive(Deserialize)]
@@ -261,7 +269,6 @@ async fn send(
         )
         .await
         .map_err(status)?;
-    app.live.signal(t.org, t.workspace, t.channel);
     Ok((StatusCode::CREATED, Json(json!({"id":id}))))
 }
 
@@ -410,7 +417,7 @@ async fn revise(
         .revise(t.channel, t.message, expected, text)
         .await
         .map_err(status)?;
-    app.live.signal(t.org, t.workspace, t.channel);
+    app.live.signal(t.org, t.workspace, Some(t.channel));
     if text.is_none() {
         files::cleanup(app, &target, t.org).await;
     }
@@ -441,6 +448,5 @@ async fn reaction(
         )
         .await
         .map_err(status)?;
-    app.live.signal(t.org, t.workspace, t.channel);
     Ok(StatusCode::NO_CONTENT)
 }

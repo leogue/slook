@@ -88,7 +88,7 @@ pub fn router_with_objects(
         )
         .nest(
             "/v1/organizations/{org}/workspaces/{workspace}",
-            messaging::routes(),
+            messaging::routes(&app),
         )
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), guard))

@@ -172,7 +172,7 @@ Pilote limité à un document par message dans PostgreSQL. Cette route ne passe 
 
 `GET /v1/organizations/{org}/workspaces/{workspace}/inbox` liste au plus 50 notifications non lues du compte courant, par `message_id` décroissant. Pour la page suivante, passer le dernier identifiant dans `?before={message_id}`. Recharger la première page pour les nouveautés. Les entrées contiennent `reason`, `channel_id`, `message_id`, `thread_id`, `seq` et `created_at`, jamais une copie du texte.
 
-Un nouveau direct (`direct`), une réponse au message racine de l’utilisateur (`reply`), un fil suivi (`thread`), une mention explicite (`mention`) ou une diffusion au canal (`channel`) peut déclencher une notification. Une seule entrée par destinataire et par message ; la mention nominative est prioritaire. Pas de notification pour ses propres messages, les réactions, les modifications ou l’import. La sourdine masque les entrées existantes et empêche la création de nouvelles entrées. Le curseur de lecture les acquitte. La suppression du message ou le retrait du participant supprime les références correspondantes. Aucun push externe.
+Un nouveau direct (`direct`), une réponse au message racine de l’utilisateur (`reply`), un fil suivi (`thread`), une mention explicite (`mention`), une diffusion au canal (`channel`) ou, sur demande, tout nouveau message (`message`) peut déclencher une notification selon les [préférences](#préférences-de-notification). Une seule entrée par destinataire et par message ; la mention nominative est prioritaire. Pas de notification pour ses propres messages, les réactions, les modifications ou l’import. La sourdine masque les entrées existantes et empêche la création de nouvelles entrées. Le curseur de lecture les acquitte. La suppression du message ou le retrait du participant supprime les références correspondantes. Aucun push externe.
 
 ## Réactions et temps réel
 
@@ -181,6 +181,52 @@ Sous `/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}` :
 - `PUT` ou `DELETE /messages/{message}/reactions/{emoji}` (segment encodé, sans corps) ajoute ou retire sa propre réaction. Opération idempotente réservée aux participants ; 64 octets par symbole, 64 symboles différents par message. L’historique et les changements renvoient les compteurs `reactions`. Un changement `reactions` avance `seq`, pas la version du texte.
 - `GET /live` ouvre un WebSocket sécurisé avec cookie et `Origin` exact obligatoire. Le serveur envoie uniquement `{"seq":42}` à la connexion puis lorsque la position change. Ne pas enregistrer cette indication comme curseur de lecture : récupérer `/changes?after=…` jusqu’à rattrapage et conserver le dernier changement effectivement traité. Reprendre ainsi après chaque reconnexion.
 - Chaque indication requiert une nouvelle vérification de session et de visibilité. Le contrôle périodique (15 s) rattrape aussi les écritures des autres processus sans prolonger la session. Plafond de 256 connexions par processus. Aucun envoi de contenu ni commande métier sur ce flux.
+
+## Synchronisation de l’espace, présence et frappe
+
+Une seule connexion par appareil suffit pour tout l’espace. Préfixe `/v1/organizations/{org}/workspaces/{workspace}`. Le flux par canal décrit ci-dessus reste disponible.
+
+### Rattrapage durable
+
+`GET /sync?after={cursor}` renvoie en un seul instantané :
+
+| Champ | Usage |
+| --- | --- |
+| `cursor` | À conserver sur l’appareil, puis à renvoyer dans `after`. Valeur opaque propre à l’espace. |
+| `channels` | Toutes les conversations visibles : `id`, `last_seq`, `settings_version`. Comparer aux valeurs locales puis appeler `/channels/{id}/changes?after=…` pour les seuls écarts. Une conversation connue absente de la liste n’est plus accessible : effacer sa copie locale. |
+| `changes` | Ressources personnelles modifiées depuis `after` : `kind`, `channel_id` (ou `null`), `revision`. `channel` : participation, curseur de lecture, favori, section, sourdine, alertes ou rôle ; `inbox`, `draft`, `saved`, `following`, `preferences`. Relire la ressource. |
+| `directory_revision` | S’il change, relire `/members`, `/groups` et les fiches de canaux. |
+| `do_not_disturb` | État calculé au moment de la réponse. |
+
+Sans `after`, la réponse est l’état initial et `changes` est vide. Une même modification peut être annoncée deux fois, jamais omise : ignorer une `revision` déjà traitée. Le journal garde une ligne par ressource, sans texte ni durée d’expiration. `410` signale un curseur inconnu de cette base, par exemple après une restauration : repartir sans `after`.
+
+### Flux temps réel
+
+`GET /live` ouvre un WebSocket avec cookie et `Origin` exact. Messages JSON du serveur :
+
+| `type` | Champs et réaction attendue |
+| --- | --- |
+| `ready` | `cursor`, `principal_id`. Premier message. Appeler ensuite `/sync` avec le curseur **conservé avant la coupure** : rien ne peut tomber entre les deux. |
+| `channel` | `channel_id`, `last_seq`, `settings_version`. Rattraper ce canal. |
+| `channel_removed` | `channel_id`. Accès perdu ou canal supprimé. |
+| `personal` | `kind`, `channel_id`, comme `changes`. Pour `inbox`, `silent: true` demande de ne pas alerter. Envoyé aux seuls appareils de la personne. |
+| `directory` | `revision`. |
+| `presence` | `principal_id`, `state` : `active`, `away` ou `offline`. Compléter par `GET /presence` à l’ouverture. |
+| `typing` | `channel_id`, `thread_id`, `principal_id`, `active`. Masquer après six secondes sans répétition ou dès réception d’un message de cette personne. |
+
+Deux commandes du client : `{"type":"activity","state":"away"}` (ou `active`) et `{"type":"typing","channel_id":"…","thread_id":null,"active":true}`, à répéter au plus toutes les trois secondes. Un message inconnu, plus de 60 commandes en 15 secondes ou une trame de plus de 1 Kio ferment la connexion. Ce flux ne transporte ni texte ni commande métier.
+
+Reconnexion : délai croissant avec part aléatoire, puis `ready`, puis `/sync`. `401` impose une nouvelle connexion par passkey ; `404` signale la perte de l’espace ; `429`, trop de connexions (10 par personne et par espace, 256 par processus). Le contrôle de session et des droits est refait avant chaque envoi et toutes les 15 secondes, sans prolonger la session.
+
+### Présence
+
+`GET /presence` liste les personnes connectées visibles, avec `principal_id` et `state`. L’état le plus actif de ses appareils l’emporte. La déconnexion est annoncée après trois secondes pour absorber un rechargement de page. Un invité ne voit que les personnes avec lesquelles il partage une conversation. L’indication de frappe exige le droit de publier et n’est remise qu’aux autres participants, même dans un canal public. `show_presence: false` masque les deux. Rien n’est enregistré : ces états disparaissent au redémarrage et ne fonctionnent qu’avec une seule instance.
+
+### Préférences de notification
+
+- `GET` et `PATCH /preferences` : réglages personnels de l’espace. `replies`, `threads` et `channel_mentions` désactivent respectivement les réponses à ses fils, les fils suivis et les diffusions au canal. Les directs et mentions nominatives restent toujours notifiés, sauf sourdine. `show_presence` règle la visibilité.
+- `snooze_minutes` de 1 à 10 080 suspend les alertes ; `0` les rétablit. `quiet_hours` : `{"from":"22:00","to":"07:00","timezone":"Europe/Paris"}`, plage quotidienne pouvant franchir minuit, ou `null`. Ne pas déranger n’empêche pas le classement dans `/inbox` : il fixe `do_not_disturb` et `silent`.
+- `PATCH /channels/{channel}/preferences` accepte aussi `alerts` : `relevant` (défaut) ou `all` pour recevoir chaque nouveau message (`reason: message`). 256 abonnés `all` au maximum par canal, sinon `422`.
 
 ## Espaces d’une organisation
 

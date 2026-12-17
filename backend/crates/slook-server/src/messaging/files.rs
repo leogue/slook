@@ -114,7 +114,6 @@ async fn upload(
                 .finish_file(t.channel, t.message, id, false)
                 .await
                 .map_err(status)?;
-            app.live.signal(t.org, t.workspace, t.channel);
             id
         }
     };
@@ -165,7 +164,7 @@ async fn remove(
     ws.finish_file(t.channel, t.message, t.file, true)
         .await
         .map_err(status)?;
-    app.live.signal(t.org, t.workspace, t.channel);
+    app.live.signal(t.org, t.workspace, Some(t.channel));
     cleanup(&app, &ws, t.org).await;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -7,6 +7,7 @@ use slook_domain::{
     channel::{Change, Posting},
     ids::PrincipalId,
 };
+use slook_storage::messaging::sync::Alerts;
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
@@ -101,7 +102,6 @@ async fn update(
         .configure(t.channel, expected_version(&headers)?, body.change()?)
         .await
         .map_err(status)?;
-    app.live.signal(t.org, t.workspace, t.channel);
     Ok(Json(json!({"settings_version":version})))
 }
 #[derive(Deserialize)]
@@ -123,7 +123,7 @@ async fn remove(
     )
     .await
     .map_err(status)?;
-    app.live.signal(t.org, t.workspace, t.channel);
+    app.live.signal(t.org, t.workspace, Some(t.channel));
     files::cleanup(&app, &ws, t.org).await;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -132,6 +132,13 @@ async fn remove(
 struct Preferences {
     favorite: Option<bool>,
     section: Option<String>,
+    alerts: Option<Notify>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Notify {
+    Relevant,
+    All,
 }
 async fn organize(
     State(app): State<App>,
@@ -140,9 +147,14 @@ async fn organize(
     Json(body): Json<Preferences>,
 ) -> Api<StatusCode> {
     let ws = scope(&app, &headers, t.org, t.workspace).await?;
-    ws.organize(t.channel, body.favorite, body.section.as_deref())
+    let alerts = body.alerts.map(|mode| match mode {
+        Notify::Relevant => Alerts::Relevant,
+        Notify::All => Alerts::All,
+    });
+    ws.organize(t.channel, body.favorite, body.section.as_deref(), alerts)
         .await
         .map_err(status)?;
+    app.live.own(t.org, t.workspace, &ws);
     Ok(StatusCode::NO_CONTENT)
 }
 async fn moderate(
@@ -155,7 +167,7 @@ async fn moderate(
         .moderate(t.channel, t.message, expected_version(&headers)?)
         .await
         .map_err(status)?;
-    app.live.signal(t.org, t.workspace, t.channel);
+    app.live.signal(t.org, t.workspace, Some(t.channel));
     files::cleanup(&app, &ws, t.org).await;
     Ok(Json(json!({"version":version})))
 }
