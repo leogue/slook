@@ -208,8 +208,12 @@ export function spaceApi(space: Space) {
         params: { path: { ...onMessage(id, message), file }, query: { page } },
         parseAs: 'blob',
       });
+      // Past the end or a PDF the renderer refuses: nothing to show. Anything else (a busy
+      // renderer, an outage) is worth another try.
+      if (response.status === 404) return null;
       const count = Number(response.headers.get('x-page-count'));
-      if (!response.ok || !data || !Number.isInteger(count) || count < 1) return null;
+      if (!response.ok || !data || !Number.isInteger(count) || count < 1)
+        throw new Error(`page ${page}: ${response.status}`);
       return { png: data, count };
     },
     downloadText: (id: string, message: string, document: string) =>
