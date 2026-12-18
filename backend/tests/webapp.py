@@ -325,10 +325,22 @@ def run(browser, origin, owner, code=None, shots=None, storage=True):
     owner.keyboard.press('ControlOrMeta+k')
     owner.keyboard.type('validé')
     owner.keyboard.press('Enter')
-    found = owner.get_by_role('complementary', name='Recherche').get_by_role('button', name=re.compile('validé'))
+    results = owner.get_by_role('main', name='Recherche')
+    found = results.get_by_role('button', name=re.compile('validé'))
     expect(found).to_be_visible()
+    expect(found.locator('mark')).to_have_text('validé')
     shot(owner, '05-search')
     found.click()
+    expect(message(owner, 'le plan est validé')).to_be_in_viewport()
+    # From the conversation's magnifier: the same box, limited to this channel.
+    button(owner, 'Rechercher dans ce canal').click()
+    box = owner.get_by_role('dialog', name='Rechercher')
+    expect(box.get_by_role('button', name=re.compile('Retirer le filtre'))).to_be_visible()
+    owner.keyboard.type('validé')
+    owner.keyboard.press('Enter')
+    expect(results.get_by_role('button', name=re.compile('^Dans #'))).to_be_visible()
+    expect(results.get_by_role('button', name=re.compile('validé'))).to_be_visible()
+    results.get_by_role('button', name=re.compile('validé')).click()
     expect(message(owner, 'le plan est validé')).to_be_in_viewport()
 
     # Unread count, then the private conversation itself.
@@ -341,7 +353,7 @@ def run(browser, origin, owner, code=None, shots=None, storage=True):
     expect(incoming).to_contain_text('1')
     inbox = owner.get_by_role('navigation').get_by_role('button', name=re.compile('Notifications'))
     inbox.click()
-    row = owner.get_by_role('complementary', name='Notifications').get_by_role(
+    row = owner.get_by_role('main', name='Notifications').get_by_role(
         'button', name=re.compile('Un mot en privé'))
     expect(row).to_contain_text('vous a écrit')
     row.click()

@@ -5,6 +5,7 @@ import type { Schemas } from '../app/api';
 import { describeError } from '../app/errors';
 import { useSpace } from '../app/space';
 import { useGo } from './navigation';
+import { Highlighted } from './search';
 
 const reasons: Record<Schemas['Notification']['reason'], string> = {
   direct: 'vous a écrit',
@@ -110,6 +111,7 @@ export function ResultRow({
   text,
   note,
   at,
+  words,
 }: {
   channel_id: string;
   message_id: string;
@@ -117,6 +119,8 @@ export function ResultRow({
   text: string;
   note?: string;
   at?: string;
+  /** Searched words, shown highlighted. */
+  words?: string;
 }) {
   const { authorOf, channels, labelOf } = useSpace();
   const go = useGo();
@@ -138,7 +142,7 @@ export function ResultRow({
             {note && <span className="font-normal text-ink-muted"> {note}</span>}
           </span>
           <span className="line-clamp-3 text-body break-words whitespace-pre-wrap text-ink">
-            {text}
+            <Highlighted text={text} words={words} />
           </span>
           <span className="truncate text-label-sm text-ink-muted">
             {labelOf(channels?.find((channel) => channel.id === channel_id))}
@@ -150,42 +154,7 @@ export function ResultRow({
   );
 }
 
-export function SearchResults({ q }: { q: string }) {
-  const { session } = useSpace();
-  const text = q.trim();
-  const query = useQuery({
-    queryKey: session.key('search', text),
-    queryFn: () => session.api.search(text),
-    enabled: text !== '',
-    staleTime: 0,
-  });
-  return (
-    <ListBody
-      pending={text !== '' && query.isPending}
-      error={query.error}
-      empty={
-        text
-          ? `Aucun message ne correspond à « ${text} ». La recherche porte sur des mots entiers.`
-          : 'Saisissez un ou plusieurs mots dans le champ de recherche.'
-      }
-      count={query.data?.length ?? 0}
-    >
-      {query.data?.map((hit) => (
-        <ResultRow
-          key={`${hit.id}-${hit.page ?? ''}`}
-          channel_id={hit.channel_id}
-          message_id={hit.id}
-          author_id={hit.author_id}
-          text={hit.text}
-          note={hit.page ? `(PDF, page ${hit.page})` : undefined}
-          at={hit.created_at}
-        />
-      ))}
-    </ListBody>
-  );
-}
-
-function ListBody({
+export function ListBody({
   pending,
   error,
   empty,
@@ -199,7 +168,7 @@ function ListBody({
   children: ReactNode;
 }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-3">
+    <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-6">
       {error ? (
         <p role="alert" className="px-3 py-8 text-center text-ink-muted">
           {describeError(error)}
@@ -211,7 +180,7 @@ function ListBody({
       ) : count === 0 ? (
         <p className="px-3 py-8 text-center text-ink-muted">{empty}</p>
       ) : (
-        <ul className="flex flex-col gap-0.5">{children}</ul>
+        <ul className="mx-auto flex max-w-3xl flex-col gap-0.5">{children}</ul>
       )}
     </div>
   );

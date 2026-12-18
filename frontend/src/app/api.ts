@@ -127,8 +127,10 @@ export function spaceApi(space: Space) {
       unwrap(api.GET(`${W}/saved`, { params: { path, query: { before } } })),
     following: (before?: string) =>
       unwrap(api.GET(`${W}/following`, { params: { path, query: { before } } })),
-    search: (q: string, channel_id?: string) =>
-      items(unwrap(api.POST(`${W}/search`, { params: { path }, body: { q, channel_id } }))),
+    search: (q: string, channel_id?: string, author_id?: string) =>
+      items(
+        unwrap(api.POST(`${W}/search`, { params: { path }, body: { q, channel_id, author_id } })),
+      ),
 
     channels: () => items(unwrap(api.GET(`${W}/channels`, { params: { path } }))),
     channel: (id: string) => unwrap(api.GET(C, { params: { path: inChannel(id) } })),

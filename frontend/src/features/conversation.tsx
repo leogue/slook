@@ -9,6 +9,7 @@ import {
   InfoCircle,
   NavArrowLeft,
   Pin,
+  Search,
 } from 'iconoir-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -36,10 +37,10 @@ import { ChannelDetails } from './channel-details';
 import { PeopleDialog } from './channel-dialogs';
 import { useMemberActions } from './channel-members';
 import { useHandles } from './groups';
-import { MessageList, SearchResults } from './lists';
 import { MessageBox, type MessageBoxHandle, ReadOnlyNotice } from './message-box';
 import { MessageDialogs, MessageRow } from './message-row';
 import { type ChannelSearch, useGo } from './navigation';
+import { openSearch } from './search';
 import { SidePanel } from './side-panel';
 import { Timeline } from './timeline';
 
@@ -401,6 +402,12 @@ function ChannelHeader({ channel }: { channel: Channel }) {
             />
           </>
         )}
+        <HeaderButton
+          icon={Search}
+          label={direct ? 'Rechercher dans cette conversation' : 'Rechercher dans ce canal'}
+          aria-haspopup="dialog"
+          onClick={() => openSearch({ in: channel.id })}
+        />
         {!direct && (
           <HeaderButton
             icon={InfoCircle}
@@ -590,35 +597,6 @@ export function Panel({ search, channel }: { search: ChannelSearch; channel?: Ch
   const go = useGo();
   const close = () => void go.panel({});
   switch (search.panel) {
-    case 'inbox':
-      return (
-        <SidePanel title="Notifications" closeLabel="Fermer les notifications" onClose={close}>
-          <MessageList kind="inbox" />
-        </SidePanel>
-      );
-    case 'saved':
-      return (
-        <SidePanel title="Enregistrés" closeLabel="Fermer les enregistrés" onClose={close}>
-          <MessageList kind="saved" />
-        </SidePanel>
-      );
-    case 'following':
-      return (
-        <SidePanel title="Fils suivis" closeLabel="Fermer les fils suivis" onClose={close}>
-          <MessageList kind="following" />
-        </SidePanel>
-      );
-    case 'search':
-      return (
-        <SidePanel
-          title="Recherche"
-          subtitle={search.q}
-          closeLabel="Fermer la recherche"
-          onClose={close}
-        >
-          <SearchResults q={search.q ?? ''} />
-        </SidePanel>
-      );
     case 'details':
       return channel && !isDirect(channel) ? (
         <SidePanel
