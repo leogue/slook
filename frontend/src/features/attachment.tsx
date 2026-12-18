@@ -46,7 +46,8 @@ export function Attachment({
         : session.api.preview(channel.id, message.id, file.id),
     enabled: image || pdf,
     staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
+    retry: 4,
+    retryDelay: (attempt) => 500 * 2 ** attempt,
   });
   const src = useObjectUrl(preview.data, image ? file.mediaType : 'image/png');
   const [viewing, setViewing] = useState(false);
@@ -70,7 +71,11 @@ export function Attachment({
           onDownload={onOpen}
         >
           {src ? (
-            <img src={src} alt={name} className="max-h-full max-w-full object-contain shadow-3" />
+            <img
+              src={src}
+              alt={name}
+              className="max-h-[calc(100dvh-7rem)] max-w-full object-contain shadow-3"
+            />
           ) : (
             <Waiting />
           )}
