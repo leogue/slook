@@ -619,8 +619,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Joindre un fichier binaire
-         * @description Le serveur déduit `media_type` des premiers octets (PDF, PNG, JPEG, GIF, WebP, ZIP, texte UTF-8, sinon `application/octet-stream`).
+         * Ajouter un fichier
+         * @description Le serveur déduit `media_type` des premiers octets (PDF, PNG, JPEG, GIF, WebP, ZIP, texte UTF-8, sinon `application/octet-stream`). Un message garde jusqu’à 10 fichiers : chaque dépôt d’un contenu différent en ajoute un, le même contenu renvoie le même `id`. Au-delà de 10, `422`.
          */
         put: operations["uploadFile"];
         post?: never;
@@ -1375,7 +1375,10 @@ export interface components {
             created_at: string;
             /** Format: int64 */
             current_version: number;
+            /** @description Premier élément de `files`, conservé pour les clients antérieurs. */
             file: components["schemas"]["StoredFile"] | null;
+            /** @description Fichiers prêts du message, dans l’ordre de dépôt (10 au plus). */
+            files: components["schemas"]["StoredFile"][];
             /** @enum {string} */
             kind: "created" | "edited" | "deleted" | "reactions" | "attachment" | "pin";
             mention_channel: boolean;
@@ -1629,7 +1632,10 @@ export interface components {
             author_id: string;
             /** Format: date-time */
             created_at: string;
+            /** @description Premier élément de `files`, conservé pour les clients antérieurs. */
             file: components["schemas"]["StoredFile"] | null;
+            /** @description Fichiers prêts du message, dans l’ordre de dépôt (10 au plus). */
+            files: components["schemas"]["StoredFile"][];
             /** Format: uuid */
             id: string;
             mention_channel: boolean;
@@ -1661,7 +1667,10 @@ export interface components {
             channel_id: string;
             /** Format: date-time */
             created_at: string;
+            /** @description Premier élément de `files`, conservé pour les clients antérieurs. */
             file: components["schemas"]["StoredFile"] | null;
+            /** @description Fichiers prêts du message, dans l’ordre de dépôt (10 au plus). */
+            files: components["schemas"]["StoredFile"][];
             /** Format: uuid */
             id: string;
             mention_channel: boolean;

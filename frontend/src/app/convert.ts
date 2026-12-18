@@ -31,8 +31,11 @@ export function toChatMessage(
   return {
     id: message.id,
     authorId: message.author_id,
-    // A file sent alone carries its name as text: the card already shows it.
-    text: message.file?.name && message.text === message.file.name ? '' : message.text,
+    // Files sent alone carry a text the cards already show.
+    text:
+      message.files.length && message.text === filesText(message.files.map((file) => file.name))
+        ? ''
+        : message.text,
     sentAt: new Date(message.created_at),
     edited: message.version > 1,
     reactions: Object.entries(message.reactions).map(([emoji, count]) => ({
@@ -60,16 +63,12 @@ export function toChatMessage(
         : []),
     ],
     files: [
-      ...(message.file
-        ? [
-            {
-              id: message.file.id,
-              bytes: message.file.bytes,
-              name: message.file.name || undefined,
-              mediaType: message.file.media_type,
-            },
-          ]
-        : []),
+      ...message.files.map((file) => ({
+        id: file.id,
+        bytes: file.bytes,
+        name: file.name || undefined,
+        mediaType: file.media_type,
+      })),
       ...(message.attachment
         ? [
             {
@@ -88,14 +87,28 @@ export function outgoingToChat(entry: Outgoing, me: string): ChatMessage {
   return {
     id: entry.key,
     authorId: me,
-    text: entry.file && entry.text === safeFileName(entry.file.name) ? '' : entry.text,
+    text:
+      entry.files?.length && entry.text === filesText(entry.files.map((file) => file.name))
+        ? ''
+        : entry.text,
     sentAt: entry.at,
     status: entry.status === 'sent' ? 'sending' : entry.status,
     reactions: [],
-    files: entry.file
-      ? [{ id: `${entry.key}-file`, bytes: entry.file.size, name: entry.file.name }]
-      : [],
+    files: (entry.files ?? []).map((file, index) => ({
+      id: `${entry.key}-file-${index}`,
+      bytes: file.size,
+      name: file.name,
+    })),
   };
+}
+
+/**
+ * The server requires a text: files sent alone are announced by the name of the only one,
+ * or by their number.
+ */
+export function filesText(names: string[]): string {
+  if (names.length === 1) return safeFileName(names[0] ?? '') ?? 'Fichier';
+  return `${names.length} fichiers`;
 }
 
 /** Written « @canal » notifies the participants, when the owner of the channel sends it. */

@@ -26,16 +26,18 @@ export function Attachment({
   message,
   file,
   onOpen,
+  compact,
 }: {
   channel: Channel;
   message: ApiMessage;
   file: ChatFile;
   onOpen: () => void;
+  compact?: boolean;
 }) {
   const { session } = useSpace();
   const name = file.name ?? 'Fichier';
   const { kind } = describeFile(name, file.mediaType);
-  const stored = file.id === message.file?.id;
+  const stored = message.files.some((kept) => kept.id === file.id);
   const image = stored && kind === 'image' && INLINE.has(file.mediaType ?? '');
   const pdf = stored && kind === 'pdf';
   const preview = useQuery({
@@ -61,6 +63,7 @@ export function Attachment({
         previewPending={(image || pdf) && preview.isPending}
         onOpen={onOpen}
         onView={image || pdf ? () => setViewing(true) : undefined}
+        compact={compact}
       />
       {viewing && image && (
         <FileViewer

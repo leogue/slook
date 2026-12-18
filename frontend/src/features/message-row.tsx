@@ -154,8 +154,9 @@ export function MessageRow({
         }
         onCopyLink={() => copy(linkTo(org, workspace, channel.id, message.id), 'Lien copié')}
         onCopyText={() => copy(message.text ?? '', 'Message copié')}
-        renderFile={(file) => (
+        renderFile={(file, compact) => (
           <Attachment
+            compact={compact}
             channel={channel}
             message={message}
             file={file}
@@ -172,12 +173,13 @@ export function MessageRow({
 
   function download(id: string) {
     return attempt(async () => {
-      const isFile = id === message.file?.id;
-      const content = isFile
+      const stored = message.files.find((file) => file.id === id);
+      const content = stored
         ? await api.download(channel.id, message.id, id)
         : await api.downloadText(channel.id, message.id, id);
-      const name = isFile
-        ? message.file?.name || (await fileName(message.text, content))
+      const name = stored
+        ? stored.name ||
+          (message.files.length === 1 ? await fileName(message.text, content) : 'fichier')
         : 'document.txt';
       // Saved, never opened here: a received file stays untrusted.
       const url = URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' }));

@@ -45,7 +45,7 @@ impl From<sqlx::Error> for Error {
             Some("42501") => Self::Invisible,
             Some("SL409") => Self::Conflict,
             Some("SL412") => Self::Stale,
-            Some("23514") => Self::Invalid,
+            Some("23514" | "SL422") => Self::Invalid,
             _ => Self::Unavailable,
         }
     }

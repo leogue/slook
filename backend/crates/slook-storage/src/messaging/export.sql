@@ -6,6 +6,7 @@ SELECT c.last_seq, jsonb_build_object('type','channel','format_version',1,
             'thread_id',m.thread_id,'author_id',m.author_id,'seq',m.seq,'version',m.version,
             'created_at',m.created_at,'text',m.body,'reactions',slook.reactions(m.org_id,m.conversation_id,m.id),
             'file',slook.file_info(m.org_id,m.conversation_id,m.id),
+            'files',slook.files_info(m.org_id,m.conversation_id,m.id),
             'attachment',CASE WHEN a.id IS NULL THEN NULL ELSE jsonb_build_object('id',a.id,
                 'sha256',encode(a.digest,'hex'),'text',convert_from(a.content,'UTF8')) END) AS record
         FROM slook.message m LEFT JOIN slook.attachment a ON (a.org_id,a.message_id)=(m.org_id,m.id)
