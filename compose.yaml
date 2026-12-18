@@ -6,10 +6,12 @@ services:
     working_dir: /workspace
     volumes:
       - ./backend:/workspace:ro
-      - cargo-target:/target
-      - cargo-registry:/usr/local/cargo/registry
+      # Named volumes by default. CI points these at host folders it caches between runs.
+      - ${SLOOK_CARGO_TARGET:-cargo-target}:/target
+      - ${SLOOK_CARGO_REGISTRY:-cargo-registry}:/usr/local/cargo/registry
     environment:
       CARGO_TARGET_DIR: /target
+      CARGO_INCREMENTAL: ${CARGO_INCREMENTAL:-1}
     command: ["sh", "ci.sh"]
 
   db:

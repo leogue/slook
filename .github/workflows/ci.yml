@@ -35,9 +35,16 @@ jobs:
       - run: pnpm check
       - run: pnpm test
 
-  backend:
+  # Three independent jobs run side by side; `backend` is the required check and
+  # passes only when all of them do.
+  rust:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      SLOOK_CARGO_TARGET: /home/runner/.cache/slook-cargo/target
+      SLOOK_CARGO_REGISTRY: /home/runner/.cache/slook-cargo/registry
+      # Smaller cache, and a clean build gains nothing from incremental data.
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -51,10 +58,91 @@ jobs:
             ln -s "$HOME/.docker/cli-plugins" "$config/cli-plugins"
           fi
           echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
+      # Compiled dependencies from the last run on develop or main. Pull requests only read
+      # them; a push saves a fresh copy. The containers write there through compose.yaml.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/slook-cargo
+          key: cargo-rust-${{ hashFiles('backend/Cargo.lock', 'backend/Dockerfile.dev') }}-${{ github.sha }}
+          restore-keys: cargo-rust-${{ hashFiles('backend/Cargo.lock', 'backend/Dockerfile.dev') }}-
       - run: docker compose --profile db config --quiet
       - run: docker compose run --build --rm -T backend
+      - name: Check pgvector
+        run: |
+          docker compose up -d --wait db
+          docker compose exec -T db psql -v ON_ERROR_STOP=1 -U slook_dev -d slook -c "SELECT '[1,2]'::vector;"
+      - if: always()
+        run: docker compose --profile db down --volumes
+      - if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/slook-cargo
+          key: cargo-rust-${{ hashFiles('backend/Cargo.lock', 'backend/Dockerfile.dev') }}-${{ github.sha }}
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SLOOK_CARGO_TARGET: /home/runner/.cache/slook-cargo/target
+      SLOOK_CARGO_REGISTRY: /home/runner/.cache/slook-cargo/registry
+      # Smaller cache, and a clean build gains nothing from incremental data.
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # Only public images are used. Do not send runner-provided registry credentials.
+      - name: Isolate Docker client configuration
+        run: |
+          config=$(mktemp -d "$RUNNER_TEMP/slook-docker.XXXXXXXX")
+          printf '{"auths":{}}\n' > "$config/config.json"
+          if [ -d "$HOME/.docker/cli-plugins" ]; then
+            ln -s "$HOME/.docker/cli-plugins" "$config/cli-plugins"
+          fi
+          echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
+      # Compiled dependencies from the last run on develop or main. Pull requests only read
+      # them; a push saves a fresh copy. The containers write there through compose.yaml.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/slook-cargo
+          key: cargo-postgres-${{ hashFiles('backend/Cargo.lock', 'backend/Dockerfile.dev') }}-${{ github.sha }}
+          restore-keys: cargo-postgres-${{ hashFiles('backend/Cargo.lock', 'backend/Dockerfile.dev') }}-
       - name: PostgreSQL migrations and tenant isolation
         run: sh backend/test-postgres.sh
+      - if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/slook-cargo
+          key: cargo-postgres-${{ hashFiles('backend/Cargo.lock', 'backend/Dockerfile.dev') }}-${{ github.sha }}
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SLOOK_CARGO_TARGET: /home/runner/.cache/slook-cargo/target
+      SLOOK_CARGO_REGISTRY: /home/runner/.cache/slook-cargo/registry
+      # Smaller cache, and a clean build gains nothing from incremental data.
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # Only public images are used. Do not send runner-provided registry credentials.
+      - name: Isolate Docker client configuration
+        run: |
+          config=$(mktemp -d "$RUNNER_TEMP/slook-docker.XXXXXXXX")
+          printf '{"auths":{}}\n' > "$config/config.json"
+          if [ -d "$HOME/.docker/cli-plugins" ]; then
+            ln -s "$HOME/.docker/cli-plugins" "$config/cli-plugins"
+          fi
+          echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
+      # Compiled dependencies from the last run on develop or main. Pull requests only read
+      # them; a push saves a fresh copy. The containers write there through compose.yaml.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/slook-cargo
+          key: cargo-browser-${{ hashFiles('backend/Cargo.lock', 'backend/Dockerfile.dev') }}-${{ github.sha }}
+          restore-keys: cargo-browser-${{ hashFiles('backend/Cargo.lock', 'backend/Dockerfile.dev') }}-
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: frontend/package.json
@@ -74,12 +162,22 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/slook-browser"
           "$RUNNER_TEMP/slook-browser/bin/pip" install --only-binary=:all: playwright==1.60.0 jsonschema==4.26.0
           "$RUNNER_TEMP/slook-browser/bin/python" backend/tests/browser.py
-      - name: Check pgvector
-        run: |
-          docker compose up -d --wait db
-          docker compose exec -T db psql -v ON_ERROR_STOP=1 -U slook_dev -d slook -c "SELECT '[1,2]'::vector;"
-      - if: always()
-        run: docker compose --profile db down --volumes
+      - if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/slook-cargo
+          key: cargo-browser-${{ hashFiles('backend/Cargo.lock', 'backend/Dockerfile.dev') }}-${{ github.sha }}
+
+  backend:
+    needs: [rust, postgres, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every backend job passed
+        env:
+          RESULTS: ${{ needs.rust.result }} ${{ needs.postgres.result }} ${{ needs.browser.result }}
+        run: test "$RESULTS" = "success success success"
 
   frontend:
     runs-on: ubuntu-latest
