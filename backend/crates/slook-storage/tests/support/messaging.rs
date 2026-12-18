@@ -260,6 +260,7 @@ async fn posts_scenario() {
     );
     Box::pin(previews(&alice, &bob, &other, private, private_post, blob)).await;
     Box::pin(several_files(&alice, &bob, &other, private)).await;
+    Box::pin(uploads_in_parts(&alice, &bob, &other, private)).await;
     let generation = "clipstral-0123456789abcdef0123456789abcdef01234567";
     let embedding = [0.03125_f32; 1024];
     let multimodal = Some((generation, embedding.as_slice()));
@@ -1246,4 +1247,196 @@ async fn several_files(
     }
     // The abandoned reservation waits out its delay: a late S3 write may still land.
     assert_eq!(released, 10);
+}
+
+/// A file sent in parts: reserved without content, kept open while parts come, published
+/// with the digest read back from S3.
+async fn uploads_in_parts(
+    alice: &Workspace<'_>,
+    bob: &Workspace<'_>,
+    other: &Workspace<'_>,
+    private: Uuid,
+) {
+    use slook_storage::messaging::files::Reservation;
+    const BIG: i32 = 300 << 20;
+    let post = alice
+        .post(private, key(4444), None, "Vidéo de la démo".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        alice
+            .reserve_upload(private, post, 1 << 30 | 1, "trop.mp4")
+            .await
+            .err(),
+        Some(Error::Invalid)
+    );
+    assert_eq!(
+        alice
+            .reserve_upload(private, post, BIG, "../demo.mp4")
+            .await
+            .err(),
+        Some(Error::Invalid)
+    );
+    assert!(
+        bob.reserve_upload(private, post, BIG, "intrus.mp4")
+            .await
+            .is_err()
+    );
+    let video = alice
+        .reserve_upload(private, post, BIG, "demo.mp4")
+        .await
+        .unwrap();
+    // The upload identifier is recorded once; then each part checks the upload is open.
+    assert!(alice.file_upload(private, post, video, None).await.is_err());
+    assert_eq!(
+        alice
+            .file_upload(private, post, video, Some("upload-1"))
+            .await
+            .unwrap(),
+        ("upload-1".to_owned(), BIG)
+    );
+    assert!(
+        alice
+            .file_upload(private, post, video, Some("upload-2"))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        alice
+            .file_upload(private, post, video, None)
+            .await
+            .unwrap()
+            .0,
+        "upload-1"
+    );
+    // Nobody else reaches the upload: another participant, another organization, or the
+    // author once removed from the channel.
+    assert!(bob.file_upload(private, post, video, None).await.is_err());
+    assert_eq!(
+        other.file_upload(private, post, video, None).await.err(),
+        Some(Error::Invisible)
+    );
+    assert!(
+        other
+            .complete_upload(private, post, video, &[7; 32], "application/octet-stream")
+            .await
+            .is_err()
+    );
+    // Not visible before completion.
+    assert!(
+        bob.message(private, post).await.unwrap()["files"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        alice
+            .complete_upload(private, post, video, &[7; 32], "text/html")
+            .await
+            .err(),
+        Some(Error::Invalid)
+    );
+    assert_eq!(
+        alice
+            .complete_upload(private, post, video, &[7; 32], "application/octet-stream")
+            .await
+            .unwrap(),
+        video
+    );
+    let file = &bob.message(private, post).await.unwrap()["files"][0];
+    assert_eq!(
+        (&file["id"], &file["bytes"], &file["name"]),
+        (&video.to_string().into(), &BIG.into(), &"demo.mp4".into())
+    );
+    assert_eq!(
+        bob.file_metadata(private, post, video).await.unwrap(),
+        (BIG, vec![7; 32])
+    );
+    // Completed: no more parts.
+    assert!(alice.file_upload(private, post, video, None).await.is_err());
+    // The same content sent again in parts ends as the file already there.
+    let copy = alice
+        .reserve_upload(private, post, BIG, "copie.mp4")
+        .await
+        .unwrap();
+    alice
+        .file_upload(private, post, copy, Some("upload-3"))
+        .await
+        .unwrap();
+    assert_eq!(
+        alice
+            .complete_upload(private, post, copy, &[7; 32], "application/octet-stream")
+            .await
+            .unwrap(),
+        video
+    );
+    assert_eq!(
+        bob.message(private, post).await.unwrap()["files"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    // A small file cannot be completed as if sent in parts, nor the reverse.
+    let Reservation::Pending(small) = alice
+        .reserve_file(private, post, 3, &[8; 32], "petit.txt", "text/plain")
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert!(
+        alice
+            .complete_upload(private, post, small, &[8; 32], "text/plain")
+            .await
+            .is_err()
+    );
+    assert!(alice.file_upload(private, post, small, None).await.is_err());
+    alice.abandon_file(private, post, small).await.unwrap();
+    // A removed author loses the upload in progress.
+    let theirs = bob
+        .post(private, key(4445), None, "Le montage".into())
+        .await
+        .unwrap();
+    let cut = bob
+        .reserve_upload(private, theirs, BIG, "montage.mp4")
+        .await
+        .unwrap();
+    bob.file_upload(private, theirs, cut, Some("upload-5"))
+        .await
+        .unwrap();
+    alice.channel_member(private, key(10), false).await.unwrap();
+    assert!(bob.file_upload(private, theirs, cut, None).await.is_err());
+    assert!(
+        bob.complete_upload(private, theirs, cut, &[9; 32], "application/octet-stream")
+            .await
+            .is_err()
+    );
+    alice.channel_member(private, key(10), true).await.unwrap();
+    bob.abandon_file(private, theirs, cut).await.unwrap();
+    bob.revise(private, theirs, 1, None).await.unwrap();
+    let late = alice
+        .reserve_upload(private, post, BIG, "suite.mp4")
+        .await
+        .unwrap();
+    alice
+        .file_upload(private, post, late, Some("upload-4"))
+        .await
+        .unwrap();
+    // Cancelled: the upload goes to collection with its S3 identifier.
+    alice.abandon_file(private, post, late).await.unwrap();
+    alice.revise(private, post, 1, None).await.unwrap();
+    let owner_view = alice.collect_objects(None).await.unwrap();
+    // The copy and the published video, released with the message.
+    assert!(
+        owner_view.contains(&(copy, Some("upload-3".to_owned()))),
+        "{owner_view:?}"
+    );
+    assert!(
+        owner_view.contains(&(video, Some("upload-1".to_owned()))),
+        "{owner_view:?}"
+    );
+    for (id, _) in owner_view {
+        alice.collect_objects(Some(id)).await.unwrap();
+    }
 }

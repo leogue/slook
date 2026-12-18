@@ -88,9 +88,22 @@ Jusqu’ici, un message portait au plus un fichier S3 (index unique `one_file_pe
 
 Décision proposée :
 
-1. **Limite.** Jusqu’à 10 fichiers prêts ou en cours par message, 8 Mio chacun. Le onzième est refusé (`422`). La limite borne la taille d’une ligne d’historique et le coût d’un message pour le stockage.
+1. **Limite.** Jusqu’à 10 fichiers prêts ou en cours par message, 8 Mio chacun (1 Gio depuis l’[ADR-018](#adr-018--gros-fichiers-envoyés-par-parties-proposé)). Le onzième est refusé (`422`). La limite borne la taille d’une ligne d’historique et le coût d’un message pour le stockage.
 2. **Un contenu, un fichier.** L’unicité passe de `(org_id, message_id)` à `(org_id, message_id, digest)`. Renvoyer les mêmes octets restitue le même fichier : une nouvelle tentative après une coupure ne crée pas de doublon.
 3. **Dépôts séparés.** Le message est publié d’abord, puis chaque fichier est déposé par son propre `PUT`, comme avant. Pas d’envoi groupé atomique : un fichier qui échoue n’empêche pas les autres, et le client ne propose à nouveau que ceux qui manquent. `change_file` verrouille le message pour compter les dépôts concurrents l’un après l’autre.
 4. **Contrat additif.** `files` (ordre de dépôt) s’ajoute aux messages, changements et exports ; `file` reste égal au premier. Les clients antérieurs continuent d’afficher un fichier.
 
 Limites : la projection visuelle Clipstral reste unique par message (`PRIMARY KEY (org_id, message_id, modality)`) ; seule la dernière image indexée d’un message est cherchable par l’image, alors que chaque PDF garde ses pages. Écarté : un envoi multipart unique, qui obligerait à tout recommencer pour un seul fichier en échec, et des pièces jointes sans limite.
+
+## ADR-018 — Gros fichiers envoyés par parties (proposé)
+
+Un fichier était limité à 8 Mio, lu entier en mémoire par l’API à l’envoi comme au téléchargement. Slack accepte 1 Go par fichier.
+
+Décision proposée :
+
+1. **Limite.** 1 Gio par fichier, 10 fichiers par message. Jusqu’à 8 Mio, l’envoi en une requête reste inchangé.
+2. **Parties via l’API.** Au-delà, le client envoie des parties de 8 Mio à l’API, qui les transmet à un envoi multipart S3. Pas d’URL signée remise au navigateur ([ADR-011](#adr-011--rustfs-local-et-objets-s3-privés-proposé)) : chaque partie repasse par l’authentification, le contrôle d’origine et la vérification d’accès. La mémoire est bornée à 8 parties en cours dans le processus.
+3. **Contenu vérifié à la fin.** L’empreinte n’est pas fournie par le client : l’API relit le fichier assemblé pour calculer SHA-256 et lire le type, puis le publie. Une réservation sans contenu expire après 30 minutes sans partie ; la collecte abandonne alors l’envoi S3.
+4. **Téléchargement en flux.** Au-delà de 8 Mio, le fichier est servi au fil de la lecture S3 ; l’empreinte et l’accès sont contrôlés à la fin et un écart coupe la connexion. Le nom vérifié au dépôt est proposé au navigateur (`filename*`).
+
+Limites : pas de reprise d’un envoi après rechargement de la page ; pas d’aperçu, de visionneuse ni d’indexation au-delà de 8 Mio ; pas de quota de stockage par organisation, à prévoir avant une ouverture large. Écarté : URL S3 présignées (exposerait le stockage au navigateur), empreinte calculée par le client (non fiable et coûteuse en mémoire pour 1 Gio), lecture entière en mémoire côté API.

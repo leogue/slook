@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ZoomIn, ZoomOut } from 'iconoir-react';
 import { type DragEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import { type ChatFile, describeFile, FileCard, FileViewer, IconButton } from '#ui';
-import type { ApiMessage, Channel } from '../app/api';
+import { type ApiMessage, type Channel, SINGLE_UPLOAD } from '../app/api';
 import { useSpace } from '../app/space';
 
 /** Images shown inline: only what the server itself read as a raster image. */
@@ -37,7 +37,8 @@ export function Attachment({
   const { session } = useSpace();
   const name = file.name ?? 'Fichier';
   const { kind } = describeFile(name, file.mediaType);
-  const stored = message.files.some((kept) => kept.id === file.id);
+  // Large files are only downloaded: showing them would read them whole.
+  const stored = message.files.some((kept) => kept.id === file.id) && file.bytes <= SINGLE_UPLOAD;
   const image = stored && kind === 'image' && INLINE.has(file.mediaType ?? '');
   const pdf = stored && kind === 'pdf';
   const preview = useQuery({

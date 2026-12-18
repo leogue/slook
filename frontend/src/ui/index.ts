@@ -10,6 +10,7 @@ export {
   FileChip,
   FileIcon,
   type FileKind,
+  UploadCard,
 } from './chat/file-card';
 export { FileViewer, type FileViewerProps } from './chat/file-viewer';
 export {

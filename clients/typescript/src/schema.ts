@@ -620,10 +620,14 @@ export interface paths {
         get?: never;
         /**
          * Ajouter un fichier
-         * @description Le serveur déduit `media_type` des premiers octets (PDF, PNG, JPEG, GIF, WebP, ZIP, texte UTF-8, sinon `application/octet-stream`). Un message garde jusqu’à 10 fichiers : chaque dépôt d’un contenu différent en ajoute un, le même contenu renvoie le même `id`. Au-delà de 10, `422`.
+         * @description Le serveur déduit `media_type` des premiers octets (PDF, PNG, JPEG, GIF, WebP, ZIP, texte UTF-8, sinon `application/octet-stream`). Un message garde jusqu’à 10 fichiers : chaque dépôt d’un contenu différent en ajoute un, le même contenu renvoie le même `id`. Au-delà de 10, `422`. Jusqu’à 8 Mio en un seul envoi ; au-delà, jusqu’à 1 Gio, utiliser `startUpload`.
          */
         put: operations["uploadFile"];
-        post?: never;
+        /**
+         * Commencer l’envoi d’un gros fichier
+         * @description Pour un fichier de plus de 8 Mio, jusqu’à 1 Gio. Réserve sa place sur le message (10 fichiers au plus) et ouvre un envoi en parties. Envoyer ensuite chaque partie avec `uploadPart`, puis `completeUpload`. Un envoi sans nouvelle partie pendant 30 minutes est abandonné ; `deleteFile` l’annule.
+         */
+        post: operations["startUpload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -641,8 +645,51 @@ export interface paths {
         get: operations["downloadFile"];
         put?: never;
         post?: never;
-        /** Retirer un fichier */
+        /**
+         * Retirer un fichier
+         * @description Annule aussi un envoi en parties non terminé.
+         */
         delete: operations["deleteFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file/{file}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Terminer l’envoi d’un gros fichier
+         * @description Assemble les parties, relit le fichier entier pour calculer SHA-256 et lire son type dans les premiers octets, puis le publie. `422` s’il manque une partie ou si une taille diffère. Si le message porte déjà ce contenu, renvoie l’`id` du fichier existant et retire la copie. Peut être renvoyé après un échec.
+         */
+        post: operations["completeUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file/{file}/parts/{part}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Envoyer une partie
+         * @description Partie `part`, à partir de 1, de exactement `part_bytes` octets, sauf la dernière qui reçoit le reste. Une partie peut être renvoyée : la dernière copie compte. Chaque partie prolonge l’envoi de 30 minutes.
+         */
+        put: operations["uploadPart"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1935,6 +1982,24 @@ export interface components {
             last_reply_at: string | null;
             /** Format: int64 */
             reply_count: number;
+        };
+        Upload: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int32
+             * @description Taille de chaque partie, sauf la dernière qui reçoit le reste.
+             */
+            part_bytes: number;
+        };
+        UploadStart: {
+            /**
+             * Format: int32
+             * @description Taille exacte du fichier, annoncée avant ses parties.
+             */
+            bytes: number;
+            /** @description Nom affiché du fichier, mêmes règles que pour `uploadFile`. */
+            name?: string;
         };
         Version: {
             /** Format: int64 */
@@ -3635,6 +3700,44 @@ export interface operations {
             503: components["responses"]["E503"];
         };
     };
+    startUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel: string;
+                message: string;
+                org: string;
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadStart"];
+            };
+        };
+        responses: {
+            /** @description Envoi ouvert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Upload"];
+                };
+            };
+            400: components["responses"]["E400"];
+            401: components["responses"]["E401"];
+            403: components["responses"]["E403"];
+            404: components["responses"]["E404"];
+            409: components["responses"]["E409"];
+            422: components["responses"]["E422"];
+            428: components["responses"]["E428"];
+            429: components["responses"]["E429"];
+            503: components["responses"]["E503"];
+        };
+    };
     downloadFile: {
         parameters: {
             query?: never;
@@ -3692,6 +3795,81 @@ export interface operations {
             401: components["responses"]["E401"];
             403: components["responses"]["E403"];
             404: components["responses"]["E404"];
+            503: components["responses"]["E503"];
+        };
+    };
+    completeUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel: string;
+                file: string;
+                message: string;
+                org: string;
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fichier publié. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Id"];
+                };
+            };
+            400: components["responses"]["E400"];
+            401: components["responses"]["E401"];
+            403: components["responses"]["E403"];
+            404: components["responses"]["E404"];
+            409: components["responses"]["E409"];
+            422: components["responses"]["E422"];
+            428: components["responses"]["E428"];
+            429: components["responses"]["E429"];
+            503: components["responses"]["E503"];
+        };
+    };
+    uploadPart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel: string;
+                file: string;
+                message: string;
+                org: string;
+                part: number;
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": Blob;
+            };
+        };
+        responses: {
+            /** @description Partie reçue. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["E400"];
+            401: components["responses"]["E401"];
+            403: components["responses"]["E403"];
+            404: components["responses"]["E404"];
+            408: components["responses"]["E408"];
+            413: components["responses"]["E413"];
+            415: components["responses"]["E415"];
+            422: components["responses"]["E422"];
+            428: components["responses"]["E428"];
+            429: components["responses"]["E429"];
             503: components["responses"]["E503"];
         };
     };

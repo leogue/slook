@@ -139,6 +139,27 @@ async ([org, workspace, code, archive, pdf]) => {
     const { id: secondId } = await second.json();
     check(secondId !== fileId, 'second file is distinct');
     await request('DELETE', `${filePath}/${secondId}`, undefined, 204);
+    // Above 8 MiB, a file goes in parts of exactly `part_bytes`, the last one taking the rest.
+    const large = new Uint8Array(8 * 1024 * 1024 + 3);
+    for (let i = 0; i < large.length; i += 4096) large[i] = (i / 4096) % 251;
+    const started = await request('POST', filePath, { name: 'gros.bin', bytes: large.length });
+    check(started.part_bytes === 8 * 1024 * 1024, 'part size');
+    const parts = `${filePath}/${started.id}/parts`;
+    const putPart = (n, body) => fetch(`${parts}/${n}`, { method: 'PUT', body,
+        headers: { 'Content-Type': 'application/octet-stream' } });
+    check((await putPart(1, large.slice(0, 10))).status === 422, 'wrong part size');
+    check((await putPart(3, large.slice(0, 3))).status === 422, 'part past the end');
+    check((await putPart(1, large.slice(0, started.part_bytes))).status === 204, 'first part');
+    await request('POST', `${filePath}/${started.id}/complete`, undefined, 422);
+    check((await putPart(2, large.slice(started.part_bytes))).status === 204, 'last part');
+    const completed = await request('POST', `${filePath}/${started.id}/complete`);
+    check(completed.id === started.id, 'completed upload');
+    const big = await fetch(`${filePath}/${started.id}`);
+    check(big.ok && big.headers.get('Content-Disposition').includes("filename*=UTF-8''gros.bin"), 'large download');
+    const back = new Uint8Array(await big.arrayBuffer());
+    check(back.length === large.length && back.every((b, i) => b === large[i]), 'large bytes');
+    await request('GET', `${filePath}/${started.id}/preview`, undefined, 404);
+    await request('DELETE', `${filePath}/${started.id}`, undefined, 204);
     const blobPath = `${filePath}/${fileId}`;
     const downloaded = await fetch(blobPath);
     check(downloaded.ok && downloaded.headers.get('Content-Disposition').startsWith('attachment;'), 'S3 download');

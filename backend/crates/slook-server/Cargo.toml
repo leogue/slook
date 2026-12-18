@@ -8,7 +8,8 @@ license.workspace = true
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json"] }
-rusty-s3 = { version = "0.12", default-features = false, features = ["rustcrypto"] }
+rusty-s3 = { version = "0.12", default-features = false, features = ["rustcrypto", "xml"] }
+futures-util = { version = "0.3", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

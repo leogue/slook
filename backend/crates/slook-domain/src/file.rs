@@ -40,6 +40,16 @@ pub fn media_type(bytes: &[u8]) -> &'static str {
     }
 }
 
+/// The type of a file known only by its first bytes, for one sent in parts. Text is only
+/// recognized when every byte was read: a beginning that looks like text says nothing of
+/// the rest.
+pub fn media_type_of_start(start: &[u8]) -> &'static str {
+    match media_type(start) {
+        "text/plain" => "application/octet-stream",
+        kind => kind,
+    }
+}
+
 /// A file name to display: 1 to 200 characters, no path, no control characters and no
 /// direction override, which could disguise `exe` as `pdf`.
 /// Returns the trimmed name, or `None` when it cannot be shown as is.
@@ -68,6 +78,11 @@ mod tests {
         assert_eq!(media_type("Compte rendu\n\tété".as_bytes()), "text/plain");
         assert_eq!(media_type(b"<svg onload=x>\0"), "application/octet-stream");
         assert_eq!(media_type(&[0xff, 0xfe, 0x00]), "application/octet-stream");
+        assert_eq!(media_type_of_start(b"%PDF-1.7\n"), "application/pdf");
+        assert_eq!(
+            media_type_of_start(b"Compte rendu"),
+            "application/octet-stream"
+        );
         assert!(MEDIA_TYPES.contains(&media_type(b"anything")));
     }
 

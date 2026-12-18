@@ -165,30 +165,76 @@ describe('SpaceSession', () => {
       log.push(change('created', message('mine', 3), 3));
       return { id: 'mine' };
     }) as never;
-    api.upload = vi.fn().mockRejectedValue(new TypeError('offline')) as never;
+    api.sendFile = vi.fn().mockRejectedValue(new TypeError('offline')) as never;
     session.send({ channel: 'c', text: 'a.txt', mentions: [], files: [new File(['x'], 'a.txt')] });
-    await vi.waitFor(() => expect(session.outbox.get()).toEqual([]));
+    await vi.waitFor(() => expect(session.uploads.get()[0]?.failed).toBe(true));
+    expect(session.outbox.get()).toEqual([]);
     expect(api.post).toHaveBeenCalledTimes(1);
-    expect(api.upload).toHaveBeenCalledTimes(1);
+    expect(api.sendFile).toHaveBeenCalledTimes(1);
   });
 
-  it('sends every file in order and only tries the missing ones again', async () => {
+  it('sends every file in order, shows progress and keeps the failed one to try again', async () => {
     const { session, api, log, load } = open();
     await load();
     api.post = vi.fn(async () => {
       log.push(change('created', message('mine', 3), 3));
       return { id: 'mine' };
     }) as never;
-    const upload = vi.fn(async (_c: string, _m: string, file: File) => {
-      if (file.name === 'b.txt') throw new TypeError('offline');
-      return { id: file.name };
-    });
-    api.upload = upload as never;
-    const files = ['a.txt', 'b.txt', 'c.txt'].map((name) => new File(['x'], name));
+    let offline = true;
+    const progress: number[] = [];
+    const sendFile = vi.fn(
+      async (_c: string, _m: string, file: File, _n: string, report: (sent: number) => void) => {
+        report(file.size);
+        progress.push(
+          session.uploads.get().find((upload) => upload.name === file.name)?.sent ?? -1,
+        );
+        if (file.name === 'b.txt' && offline) throw new TypeError('offline');
+        return { id: file.name };
+      },
+    );
+    api.sendFile = sendFile as never;
+    const files = ['a.txt', 'b.txt', 'c.txt'].map((name) => new File(['xy'], name));
     session.send({ channel: 'c', text: '3 fichiers', mentions: [], files });
-    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(3));
-    expect(upload.mock.calls.map((call) => call[2].name)).toEqual(['a.txt', 'b.txt', 'c.txt']);
+    await vi.waitFor(() => expect(sendFile).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(session.uploads.get()).toHaveLength(1));
+    expect(sendFile.mock.calls.map((call) => call[2].name)).toEqual(['a.txt', 'b.txt', 'c.txt']);
+    expect(progress).toEqual([2, 2, 2]);
+    const [failed] = session.uploads.get();
+    expect(failed).toMatchObject({ name: 'b.txt', failed: true, message: 'mine' });
+    offline = false;
+    session.retryUpload(failed?.key ?? '');
+    await vi.waitFor(() => expect(session.uploads.get()).toEqual([]));
+    expect(sendFile).toHaveBeenCalledTimes(4);
     expect(api.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops a file when its sending is cancelled', async () => {
+    const { session, api, log, load } = open();
+    await load();
+    api.post = vi.fn(async () => {
+      log.push(change('created', message('mine', 3), 3));
+      return { id: 'mine' };
+    }) as never;
+    let stopped = false;
+    api.sendFile = vi.fn(
+      (_c: string, _m: string, _f: File, _n: string, _p: unknown, signal: AbortSignal) =>
+        new Promise((_, reject) =>
+          signal.addEventListener('abort', () => {
+            stopped = true;
+            reject(signal.reason);
+          }),
+        ),
+    ) as never;
+    session.send({
+      channel: 'c',
+      text: 'gros.mov',
+      mentions: [],
+      files: [new File(['x'], 'gros.mov')],
+    });
+    await vi.waitFor(() => expect(session.uploads.get()).toHaveLength(1));
+    session.cancelUpload(session.uploads.get()[0]?.key ?? '');
+    expect(session.uploads.get()).toEqual([]);
+    await vi.waitFor(() => expect(stopped).toBe(true));
   });
 });
 

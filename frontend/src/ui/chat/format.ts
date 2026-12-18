@@ -58,6 +58,11 @@ export function formatSchedule(date: Date, now = new Date()): string {
 /** « 820 octets », « 12 Ko », « 3,4 Mo ». */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} octets`;
-  const [value, unit] = bytes < 1024 * 1024 ? [bytes / 1024, 'Ko'] : [bytes / 1024 ** 2, 'Mo'];
+  const [value, unit] =
+    bytes < 1024 * 1024
+      ? [bytes / 1024, 'Ko']
+      : bytes < 1024 ** 3
+        ? [bytes / 1024 ** 2, 'Mo']
+        : [bytes / 1024 ** 3, 'Go'];
   return `${value.toLocaleString('fr-FR', { maximumFractionDigits: value < 10 ? 1 : 0 })} ${unit}`;
 }

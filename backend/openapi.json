@@ -6808,7 +6808,102 @@
             "$ref": "#/components/responses/E503"
           }
         },
-        "description": "Le serveur déduit `media_type` des premiers octets (PDF, PNG, JPEG, GIF, WebP, ZIP, texte UTF-8, sinon `application/octet-stream`). Un message garde jusqu’à 10 fichiers : chaque dépôt d’un contenu différent en ajoute un, le même contenu renvoie le même `id`. Au-delà de 10, `422`."
+        "description": "Le serveur déduit `media_type` des premiers octets (PDF, PNG, JPEG, GIF, WebP, ZIP, texte UTF-8, sinon `application/octet-stream`). Un message garde jusqu’à 10 fichiers : chaque dépôt d’un contenu différent en ajoute un, le même contenu renvoie le même `id`. Au-delà de 10, `422`. Jusqu’à 8 Mio en un seul envoi ; au-delà, jusqu’à 1 Gio, utiliser `startUpload`."
+      },
+      "post": {
+        "operationId": "startUpload",
+        "tags": [
+          "fichiers"
+        ],
+        "summary": "Commencer l’envoi d’un gros fichier",
+        "description": "Pour un fichier de plus de 8 Mio, jusqu’à 1 Gio. Réserve sa place sur le message (10 fichiers au plus) et ouvre un envoi en parties. Envoyer ensuite chaque partie avec `uploadPart`, puis `completeUpload`. Un envoi sans nouvelle partie pendant 30 minutes est abandonné ; `deleteFile` l’annule.",
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "message",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadStart"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Envoi ouvert.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Upload"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "428": {
+            "$ref": "#/components/responses/E428"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        }
       }
     },
     "/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file/{file}": {
@@ -6966,7 +7061,8 @@
           "503": {
             "$ref": "#/components/responses/E503"
           }
-        }
+        },
+        "description": "Annule aussi un envoi en parties non terminé."
       }
     },
     "/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file/{file}/similar": {
@@ -8078,6 +8174,218 @@
           }
         },
         "description": "Sans `page` : PNG de la première page, au plus 800 pixels de côté, rendu une fois par le service PDFium isolé puis conservé. Avec `page` (à partir de 0) : la page demandée pour la visionneuse, au plus 1 600 pixels de côté, rendue à chaque demande et non conservée ; l’en-tête `X-Page-Count` donne le nombre de pages. `404` pour un fichier qui n’est pas un PDF, une page au-delà de la fin, ou si le rendu est désactivé ou refusé : afficher le fichier sans aperçu."
+      }
+    },
+    "/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file/{file}/parts/{part}": {
+      "put": {
+        "operationId": "uploadPart",
+        "tags": [
+          "fichiers"
+        ],
+        "summary": "Envoyer une partie",
+        "description": "Partie `part`, à partir de 1, de exactement `part_bytes` octets, sauf la dernière qui reçoit le reste. Une partie peut être renvoyée : la dernière copie compte. Chaque partie prolonge l’envoi de 30 minutes.",
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "message",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "part",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Partie reçue."
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "408": {
+            "$ref": "#/components/responses/E408"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "415": {
+            "$ref": "#/components/responses/E415"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "428": {
+            "$ref": "#/components/responses/E428"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        }
+      }
+    },
+    "/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file/{file}/complete": {
+      "post": {
+        "operationId": "completeUpload",
+        "tags": [
+          "fichiers"
+        ],
+        "summary": "Terminer l’envoi d’un gros fichier",
+        "description": "Assemble les parties, relit le fichier entier pour calculer SHA-256 et lire son type dans les premiers octets, puis le publie. `422` s’il manque une partie ou si une taille diffère. Si le message porte déjà ce contenu, renvoie l’`id` du fichier existant et retire la copie. Peut être renvoyé après un échec.",
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "message",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fichier publié.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Id"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "428": {
+            "$ref": "#/components/responses/E428"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        }
       }
     }
   },
@@ -10110,7 +10418,8 @@
           },
           "bytes": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "maximum": 1073741824
           },
           "sha256": {
             "type": "string"
@@ -10364,6 +10673,45 @@
         "required": [
           "id",
           "name"
+        ]
+      },
+      "UploadStart": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Nom affiché du fichier, mêmes règles que pour `uploadFile`."
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 1073741824,
+            "description": "Taille exacte du fichier, annoncée avant ses parties."
+          }
+        },
+        "required": [
+          "bytes"
+        ]
+      },
+      "Upload": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "part_bytes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Taille de chaque partie, sauf la dernière qui reçoit le reste."
+          }
+        },
+        "required": [
+          "id",
+          "part_bytes"
         ]
       }
     }

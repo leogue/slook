@@ -46,6 +46,18 @@ test('uploads raw bytes with the type required by the route', async () => {
   assert.deepEqual([...new Uint8Array((await requests[0]?.arrayBuffer()) ?? [])], [1, 2]);
 });
 
+test('keeps JSON on a route that takes raw bytes with another method', async () => {
+  const { client, requests } = server(200, { id: 'f', part_bytes: 8 });
+  await unwrap(
+    client.POST('/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file', {
+      params: { path },
+      body: { name: 'film.mov', bytes: 9 },
+    }),
+  );
+  assert.equal(requests[0]?.headers.get('Content-Type'), 'application/json');
+  assert.deepEqual(await requests[0]?.json(), { name: 'film.mov', bytes: 9 });
+});
+
 test('turns problems into errors and accepts empty successes', async () => {
   const refused = server(403, { title: 'Forbidden', status: 403, code: 'recent_authentication_required' });
   await assert.rejects(unwrap(refused.client.GET('/v1/me/sessions')), (error) => {
