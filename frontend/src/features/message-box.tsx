@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Attachment } from 'iconoir-react';
 import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { type ChatAuthor, Composer, FileChip, IconButton } from '#ui';
-import type { Channel } from '../app/api';
+import { type Channel, MAX_UPLOAD } from '../app/api';
 import { CHANNEL_MENTION, filesText, isWritten, mentionedIn } from '../app/convert';
 import { isCode } from '../app/errors';
 import { place, type SpaceSession } from '../app/session';
@@ -10,7 +10,7 @@ import { useSpace } from '../app/space';
 import { toast, toastError } from '../app/toast';
 import { useGroups } from './groups';
 
-const MAX_FILE = 8 * 1024 * 1024;
+const MAX_FILE = MAX_UPLOAD;
 /** The server keeps at most this many files per message. */
 const MAX_FILES = 10;
 const MAX_TEXT = 16 * 1024;
@@ -127,8 +127,8 @@ export function MessageBox({
     if (fitting.length < chosen.length)
       toast(
         chosen.length === 1
-          ? 'Choisissez un fichier non vide de 8 Mo au maximum.'
-          : 'Les fichiers vides ou de plus de 8 Mo sont ignorés.',
+          ? 'Choisissez un fichier non vide de 1 Go au maximum.'
+          : 'Les fichiers vides ou de plus de 1 Go sont ignorés.',
       );
     const same = (a: File, b: File) =>
       a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;

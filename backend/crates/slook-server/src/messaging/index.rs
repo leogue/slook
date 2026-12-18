@@ -49,6 +49,10 @@ async fn index(
             .file_metadata(t.channel, t.message, file)
             .await
             .map_err(status)?;
+        if size > crate::objects::BUFFERED {
+            // Encoders read the whole file in memory.
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
         let data = store
             .get(t.org, file, size, &digest)
             .await

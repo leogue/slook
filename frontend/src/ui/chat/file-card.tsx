@@ -10,6 +10,7 @@ import {
   MusicDoubleNote,
   Page,
   Presentation,
+  Refresh,
   Table2Columns,
   Text,
   Xmark,
@@ -263,6 +264,70 @@ export function FileCard({
         ) : previewPending ? (
           <span className="block h-40 animate-pulse border-t border-outline-soft bg-surface-container-high" />
         ) : null)}
+    </div>
+  );
+}
+
+/** A file on its way to a message: how much is sent, then a retry if it failed. */
+export function UploadCard({
+  name,
+  bytes,
+  sent,
+  failed,
+  onCancel,
+  onRetry,
+  compact = false,
+}: {
+  name: string;
+  bytes: number;
+  sent: number;
+  failed: boolean;
+  onCancel: () => void;
+  onRetry: () => void;
+  compact?: boolean;
+}): ReactNode {
+  const { kind } = describeFile(name);
+  const percent = Math.min(100, Math.floor((sent / bytes) * 100));
+  return (
+    <div
+      className={clsx(
+        'flex items-center gap-3 rounded-md border border-outline-soft bg-surface-container p-3 pr-2',
+        compact ? 'w-72 max-w-full' : 'w-full max-w-md',
+      )}
+    >
+      <FileIcon kind={kind} />
+      <span className="grid min-w-0 flex-1 gap-1">
+        <span className="truncate text-label text-ink">{name}</span>
+        <span
+          role="progressbar"
+          aria-label={`Envoi de ${name}`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          className="block h-1 overflow-hidden rounded-full bg-surface-container-high"
+        >
+          <span
+            className={clsx(
+              'block h-full rounded-full transition-[width]',
+              failed ? 'bg-danger' : 'bg-primary',
+            )}
+            style={{ width: `${failed ? 100 : percent}%` }}
+          />
+        </span>
+        <span className={clsx('truncate text-label-sm', failed ? 'text-danger' : 'text-ink-muted')}>
+          {failed
+            ? 'Échec de l’envoi'
+            : `${formatBytes(sent)} sur ${formatBytes(bytes)} · ${percent} %`}
+        </span>
+      </span>
+      {failed && (
+        <IconButton size="sm" label={`Réessayer l’envoi de ${name}`} onClick={onRetry}>
+          <Refresh className="icon" aria-hidden="true" />
+        </IconButton>
+      )}
+      <IconButton size="sm" label={`Annuler l’envoi de ${name}`} onClick={onCancel}>
+        <Xmark className="icon" aria-hidden="true" />
+      </IconButton>
     </div>
   );
 }

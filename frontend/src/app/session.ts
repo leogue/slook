@@ -2,7 +2,7 @@ import { LiveConnection, type LiveState, type Schemas } from '@slook/client';
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { type ApiMessage, type Change, type Space, type SpaceApi, spaceApi } from './api';
 import { createStore } from './store';
-import { toast, toastError } from './toast';
+import { toastError } from './toast';
 
 type Page = { items: ApiMessage[]; next: number | null };
 /** Pages from the newest to the oldest, messages inside a page too. */
@@ -30,6 +30,17 @@ export type Outgoing = {
   id?: string;
 };
 
+/** A file on its way to a message already sent. */
+export type Upload = {
+  key: string;
+  channel: string;
+  message: string;
+  name: string;
+  bytes: number;
+  sent: number;
+  failed: boolean;
+};
+
 const TYPING_MS = 6000;
 const AWAY_AFTER_MS = 5 * 60_000;
 /** Beyond this, reloading the conversation costs less than replaying it. */
@@ -46,6 +57,9 @@ export class SpaceSession {
   /** Expiry per person, per conversation or thread. */
   readonly typing = createStore<Record<string, Record<string, number>>>({});
   readonly outbox = createStore<Outgoing[]>([]);
+  /** Files being sent, in the order chosen, until they show in their message. */
+  readonly uploads = createStore<Upload[]>([]);
+  readonly #transfers = new Map<string, { file: File; stop: AbortController }>();
   readonly connection = createStore<LiveState>('connecting');
   /** HTTP status once the session or the access is lost. */
   readonly ended = createStore<number | null>(null);
@@ -402,31 +416,77 @@ export class SpaceSession {
   }
 
   /**
-   * One after the other, in the order chosen. The message stays even when a file does not go
-   * through: only the missing ones are tried again.
+   * One after the other, in the order chosen, each shown with its progress under the
+   * message. The message stays even when a file does not go through: that file waits there
+   * to be tried again or cancelled.
    */
   async #attach(channel: string, id: string, files: File[]) {
-    const missing: File[] = [];
-    for (const file of files) {
-      try {
-        await this.api.upload(channel, id, file, safeFileName(file.name));
-      } catch {
-        missing.push(file);
-      }
-      // Each file shows up as soon as it is there.
-      if (files.length > 1) await this.sync(channel).catch(() => {});
+    const entries = files.map((file) => {
+      const key = crypto.randomUUID();
+      this.#transfers.set(key, { file, stop: new AbortController() });
+      return {
+        key,
+        channel,
+        message: id,
+        name: file.name,
+        bytes: file.size,
+        sent: 0,
+        failed: false,
+      };
+    });
+    this.uploads.set((list) => [...list, ...entries]);
+    window.addEventListener('beforeunload', this.#holdPage);
+    for (const { key } of entries) await this.#transfer(key);
+  }
+  async #transfer(key: string) {
+    const entry = this.uploads.get().find((upload) => upload.key === key);
+    const transfer = this.#transfers.get(key);
+    if (!entry || !transfer) return;
+    let shown = 0;
+    try {
+      await this.api.sendFile(
+        entry.channel,
+        entry.message,
+        transfer.file,
+        safeFileName(transfer.file.name),
+        (sent) => {
+          // Enough to move the bar without redrawing the conversation for every packet.
+          if (sent - shown < entry.bytes / 200 && sent < entry.bytes) return;
+          shown = sent;
+          this.#setUpload(key, { sent });
+        },
+        transfer.stop.signal,
+      );
+      // The card gives way to the file in its message.
+      await this.sync(entry.channel).catch(() => {});
+      this.#forgetUpload(key);
+    } catch {
+      if (!transfer.stop.signal.aborted) this.#setUpload(key, { failed: true });
     }
-    if (!missing.length) return;
-    toast(
-      missing.length === files.length && files.length === 1
-        ? 'Le message est envoyé, mais pas son fichier.'
-        : `Le message est envoyé, mais pas ${missing.length === 1 ? 'un de ses fichiers' : `${missing.length} de ses fichiers`}.`,
-      {
-        label: 'Réessayer',
-        onClick: () => void this.#attach(channel, id, missing).then(() => this.sync(channel)),
-      },
+  }
+  retryUpload(key: string) {
+    const transfer = this.#transfers.get(key);
+    if (!transfer) return;
+    transfer.stop = new AbortController();
+    this.#setUpload(key, { failed: false, sent: 0 });
+    void this.#transfer(key);
+  }
+  cancelUpload(key: string) {
+    this.#transfers.get(key)?.stop.abort();
+    this.#forgetUpload(key);
+  }
+  #setUpload(key: string, change: Partial<Upload>) {
+    this.uploads.set((list) =>
+      list.map((upload) => (upload.key === key ? { ...upload, ...change } : upload)),
     );
   }
+  #forgetUpload(key: string) {
+    this.#transfers.delete(key);
+    this.uploads.set((list) => list.filter((upload) => upload.key !== key));
+    if (!this.#transfers.size) window.removeEventListener('beforeunload', this.#holdPage);
+  }
+  /** Leaving the page would stop the files still being sent: the browser asks first. */
+  readonly #holdPage = (event: BeforeUnloadEvent) => event.preventDefault();
 
   /** Shown at once; the server's version replaces it, whether it accepts or refuses. */
   async react(channel: string, message: ApiMessage, emoji: string) {

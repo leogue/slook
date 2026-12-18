@@ -8,17 +8,20 @@ export { LiveConnection, type LiveOptions, type LiveState } from './live.ts';
 
 const space = '/v1/organizations/{org}/workspaces/{workspace}' as const;
 const message = `${space}/channels/{channel}/messages/{message}` as const;
-// Routes receiving raw bytes. `satisfies` fails to compile if one is renamed.
+// Routes receiving raw bytes, by method: the same route may take JSON with another one.
+// `satisfies` fails to compile if one is renamed.
 const raw = {
-  [`${space}/profile/avatar` as const]: 'application/octet-stream',
-  [`${space}/imports/slack` as const]: 'application/zip',
-  [`${message}/file` as const]: 'application/octet-stream',
-  [`${message}/attachment` as const]: 'text/plain',
-} satisfies { [path in keyof paths]?: string };
+  [`${space}/profile/avatar` as const]: { PUT: 'application/octet-stream' },
+  [`${space}/imports/slack` as const]: { POST: 'application/zip' },
+  [`${message}/file` as const]: { PUT: 'application/octet-stream' },
+  [`${message}/file/{file}/parts/{part}` as const]: { PUT: 'application/octet-stream' },
+  [`${message}/attachment` as const]: { PUT: 'text/plain' },
+} satisfies { [path in keyof paths]?: { PUT?: string; POST?: string } };
 
 const contentType: Middleware = {
   onRequest({ request, schemaPath }) {
-    const type = (raw as Record<string, string | undefined>)[schemaPath];
+    const routes = raw as Record<string, Record<string, string | undefined> | undefined>;
+    const type = routes[schemaPath]?.[request.method];
     if (type && request.headers.get('Content-Type') === 'application/json') {
       request.headers.set('Content-Type', type);
     }

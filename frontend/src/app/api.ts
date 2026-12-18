@@ -1,4 +1,4 @@
-import { createClient, type Schemas, unwrap } from '@slook/client';
+import { createClient, type Schemas, SlookError, unwrap } from '@slook/client';
 
 export type { Schemas } from '@slook/client';
 export type Space = { org: string; workspace: string };
@@ -15,6 +15,64 @@ const C = `${W}/channels/{channel}` as const;
 const M = `${C}/messages/{message}` as const;
 const version = (value: number | string) => ({ 'If-Match': `"${value}"` });
 const items = async <T>(page: Promise<{ items: T[] }>) => (await page).items;
+/** Up to this size a file goes in one request; above, in parts. */
+export const SINGLE_UPLOAD = 8 * 1024 * 1024;
+/** Largest file the server accepts. */
+export const MAX_UPLOAD = 1024 ** 3;
+
+const fill = (template: string, values: Record<string, string>) =>
+  template.replace(/\{(\w+)\}/g, (_, key: string) => encodeURIComponent(values[key] ?? ''));
+
+/**
+ * Raw bytes with their progress: `fetch` cannot report what it has sent. Same origin, so
+ * the browser adds the session cookie and `Origin` as for any other request.
+ */
+function transfer(
+  method: 'PUT' | 'POST',
+  url: string,
+  body: Blob | null,
+  progress: (sent: number) => void,
+  signal: AbortSignal,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const request = new XMLHttpRequest();
+    request.open(method, url);
+    if (body) request.setRequestHeader('Content-Type', 'application/octet-stream');
+    const stop = () => {
+      request.abort();
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', stop, { once: true });
+    request.upload.onprogress = (event) => progress(event.loaded);
+    request.onloadend = () => signal.removeEventListener('abort', stop);
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) return resolve(request.responseText);
+      let problem: Partial<Schemas['Problem']> | undefined;
+      try {
+        problem = JSON.parse(request.responseText);
+      } catch {}
+      reject(new SlookError(request.status, problem));
+    };
+    request.onerror = () => reject(new TypeError('Network error'));
+    request.send(body);
+  });
+}
+
+/** A step tried again after a network failure or a busy server, never after a refusal. */
+async function patiently<T>(step: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await step();
+    } catch (error) {
+      const passing =
+        error instanceof TypeError ||
+        (error instanceof SlookError && [408, 429, 500, 502, 503, 504].includes(error.status));
+      if (!passing || attempt >= 5 || signal.aborted) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+    }
+  }
+}
 
 /** Everything the interface asks of one workspace, with its path filled in. */
 export function spaceApi(space: Space) {
@@ -228,14 +286,66 @@ export function spaceApi(space: Space) {
       const params = { params: { path: onMessage(id, message) } };
       return unwrap(on ? api.PUT(`${M}/save`, params) : api.DELETE(`${M}/save`, params));
     },
-    upload: (id: string, message: string, file: Blob, name?: string) =>
-      unwrap(
-        api.PUT(`${M}/file`, {
-          params: { path: onMessage(id, message), query: name ? { name } : {} },
-          // The contract describes raw bytes; the generated type is a Blob.
-          body: new Blob([file], { type: 'application/octet-stream' }),
-        }),
-      ),
+    /**
+     * Sends a file to one's own message and reports the bytes sent: one request up to
+     * 8 MiB, parts above, each tried again after a passing failure. `signal` stops it.
+     */
+    sendFile: async (
+      id: string,
+      message: string,
+      file: Blob,
+      name: string | undefined,
+      progress: (sent: number) => void,
+      signal: AbortSignal,
+    ): Promise<{ id: string }> => {
+      const target = onMessage(id, message);
+      const base = fill(`${M}/file`, target);
+      if (file.size <= SINGLE_UPLOAD) {
+        const query = name ? `?name=${encodeURIComponent(name)}` : '';
+        const sent = await patiently(
+          () => transfer('PUT', base + query, file, progress, signal),
+          signal,
+        );
+        return JSON.parse(sent);
+      }
+      const upload = await unwrap(
+        api.POST(`${M}/file`, { params: { path: target }, body: { name, bytes: file.size } }),
+      );
+      try {
+        let done = 0;
+        for (let part = 1; done < file.size; part += 1) {
+          const piece = file.slice(done, done + upload.part_bytes);
+          const url = `${base}/${encodeURIComponent(upload.id)}/parts/${part}`;
+          const before = done;
+          await patiently(
+            () => transfer('PUT', url, piece, (sent) => progress(before + sent), signal),
+            signal,
+          );
+          done += piece.size;
+        }
+        const completed = await patiently(
+          () =>
+            transfer(
+              'POST',
+              `${base}/${encodeURIComponent(upload.id)}/complete`,
+              null,
+              () => {},
+              signal,
+            ),
+          signal,
+        );
+        return JSON.parse(completed);
+      } catch (error) {
+        // Stopped or failed for good: the place on the message is freed now, not in 30 minutes.
+        void api
+          .DELETE(`${M}/file/{file}`, { params: { path: { ...target, file: upload.id } } })
+          .catch(() => {});
+        throw error;
+      }
+    },
+    /** Where the browser downloads a file by itself, as it arrives: for large files. */
+    fileUrl: (id: string, message: string, file: string) =>
+      fill(`${M}/file/{file}`, { ...onMessage(id, message), file }),
     download: (id: string, message: string, file: string) =>
       unwrap(
         api.GET(`${M}/file/{file}`, {

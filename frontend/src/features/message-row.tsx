@@ -11,8 +11,9 @@ import {
   formatDay,
   formatTime,
   Message,
+  UploadCard,
 } from '#ui';
-import type { ApiMessage, Channel } from '../app/api';
+import { type ApiMessage, type Channel, SINGLE_UPLOAD } from '../app/api';
 import { recent } from '../app/auth';
 import { fileName, isDirect, kindOf, toChatMessage } from '../app/convert';
 import { useSpace } from '../app/space';
@@ -50,6 +51,22 @@ export function MessageRow({
 }) {
   const { session, authorOf, me, channels, labelOf } = useSpace();
   const { api } = session;
+  // Files still on their way, shown after those already there.
+  const uploads = session.uploads.use().filter((upload) => upload.message === message.id);
+  const sending = new Map(uploads.map((upload) => [`upload:${upload.key}`, upload]));
+  const shown: ChatMessage = uploads.length
+    ? {
+        ...view,
+        files: [
+          ...(view.files ?? []),
+          ...uploads.map((upload) => ({
+            id: `upload:${upload.key}`,
+            bytes: upload.bytes,
+            name: upload.name,
+          })),
+        ],
+      }
+    : view;
   const { org = '', workspace = '' } = useParams({ strict: false });
   const go = useGo();
   const own = message.author_id === me?.id;
@@ -89,7 +106,7 @@ export function MessageRow({
         message={
           original
             ? {
-                ...view,
+                ...shown,
                 forwarded: {
                   authorId: original.author_id,
                   source: labelOf(channels?.find((c) => c.id === original.channel_id)),
@@ -97,7 +114,7 @@ export function MessageRow({
                   sentAt: new Date(original.created_at),
                 },
               }
-            : view
+            : shown
         }
         author={authorOf(message.author_id)}
         own={own}
@@ -154,15 +171,28 @@ export function MessageRow({
         }
         onCopyLink={() => copy(linkTo(org, workspace, channel.id, message.id), 'Lien copié')}
         onCopyText={() => copy(message.text ?? '', 'Message copié')}
-        renderFile={(file, compact) => (
-          <Attachment
-            compact={compact}
-            channel={channel}
-            message={message}
-            file={file}
-            onOpen={() => download(file.id)}
-          />
-        )}
+        renderFile={(file, compact) => {
+          const upload = sending.get(file.id);
+          return upload ? (
+            <UploadCard
+              name={upload.name}
+              bytes={upload.bytes}
+              sent={upload.sent}
+              failed={upload.failed}
+              compact={compact}
+              onCancel={() => session.cancelUpload(upload.key)}
+              onRetry={() => session.retryUpload(upload.key)}
+            />
+          ) : (
+            <Attachment
+              compact={compact}
+              channel={channel}
+              message={message}
+              file={file}
+              onOpen={() => download(file.id)}
+            />
+          );
+        }}
         onDownload={(id) => download(id)}
       />
       {history && (
@@ -174,6 +204,13 @@ export function MessageRow({
   function download(id: string) {
     return attempt(async () => {
       const stored = message.files.find((file) => file.id === id);
+      if (stored && stored.bytes > SINGLE_UPLOAD) {
+        // Too large to hold in the page: the browser saves it as it comes, under its name.
+        Object.assign(document.createElement('a'), {
+          href: api.fileUrl(channel.id, message.id, id),
+        }).click();
+        return;
+      }
       const content = stored
         ? await api.download(channel.id, message.id, id)
         : await api.downloadText(channel.id, message.id, id);
