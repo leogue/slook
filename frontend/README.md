@@ -86,9 +86,17 @@ Les composants s’importent depuis `#ui` (champ `imports` de `package.json`). L
 - Fichiers : glisser-déposer sur la conversation ou le fil, coller dans le champ, ou le trombone. Un fichier par message, 8 Mo au plus. Le nom du fichier est envoyé pour l’affichage ; l’icône et l’aperçu suivent le type lu par le serveur dans les octets, jamais l’extension seule. Une image s’affiche dans le message ; un PDF montre sa première page si le [service de rendu](../compose.pdf.yaml) tourne (`-f compose.pdf.yaml` dans les commandes ci-dessus). Un clic sur une image ou un PDF ouvre la visionneuse plein écran, sans télécharger. Un PDF se lit en faisant défiler toutes ses pages, avec l’indicateur de page et le zoom (50 à 200 %) ; Échap ferme. Chaque page est rendue par ce service quand elle approche de l’écran, une à la fois, jamais par le navigateur. Tout le reste (zip, tableur, texte…) est une carte à télécharger.
 - Dans le navigateur : thème, largeur du panneau, sections repliées, dernier espace et dernier canal ouverts (identifiants), emoji fréquents. Aucun message.
 
+### Canaux, groupes et mentions
+
+- Liste des membres d’un canal : le propriétaire nomme ou retire des gestionnaires, transfère la propriété et retire un participant ; un gestionnaire retire un participant ordinaire. Le menu « … » de chaque ligne n’affiche que ce que le serveur accepterait.
+- Détails du canal, pour le propriétaire : rendre privé ou public (tout l’historique devient lisible par l’espace, la fenêtre de confirmation le dit), droits « Publier » et « Modérer » confiés à des groupes, suppression définitive d’un canal archivé après saisie de son nom.
+- Page « Équipe », pour l’administration : créer, renommer et supprimer des groupes, choisir leurs membres (jamais d’invités).
+- Mentions : « @nom-du-groupe » notifie les membres du groupe déjà présents dans le canal ; « @canal » notifie tous les participants, pour le propriétaire du canal seulement. Le serveur accepte une mention de groupe seule : si le message cite aussi des personnes, un message prévient que seuls les membres du groupe seront notifiés.
+- « (modifié) » sur l’un de vos messages ouvre ses versions précédentes, visibles par vous seul.
+
 ### Pas encore dans l’interface
 
-Création d’organisation en libre-service et annuaire d’entreprise (proposés, [ADR-016](../docs/decisions.md#adr-016--création-dorganisation-en-libre-service-et-annuaire-dentreprise-proposé)), groupes et mentions de groupe ou de canal, import Slack, missions d’agents, création et partage d’espaces, suppression et transfert de canal, rôles dans un canal, historique des modifications, export, recherche par image. L’API les propose déjà.
+Création d’organisation en libre-service et annuaire d’entreprise (proposés, [ADR-016](../docs/decisions.md#adr-016--création-dorganisation-en-libre-service-et-annuaire-dentreprise-proposé)), import Slack, missions d’agents, création et partage d’espaces, export, recherche par image. L’API les propose déjà. Toujours un seul fichier par message : le serveur n’en accepte pas davantage.
 
 ## Règles
 

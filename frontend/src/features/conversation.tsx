@@ -34,6 +34,8 @@ import { toast, toastError } from '../app/toast';
 import { DropOverlay, useFileDrop } from './attachment';
 import { ChannelDetails } from './channel-details';
 import { PeopleDialog } from './channel-dialogs';
+import { useMemberActions } from './channel-members';
+import { useHandles } from './groups';
 import { MessageList, SearchResults } from './lists';
 import { MessageBox, type MessageBoxHandle, ReadOnlyNotice } from './message-box';
 import { MessageDialogs, MessageRow } from './message-row';
@@ -45,6 +47,7 @@ import { Timeline } from './timeline';
 function useDisplayed(channel: Channel, messages: ApiMessage[], thread?: string) {
   const { session, authorOf, me } = useSpace();
   const outbox = session.outbox.use();
+  const handles = useHandles();
   return useMemo(() => {
     const byId = new Map(messages.map((message) => [message.id, message]));
     const waiting = outbox.filter(
@@ -54,11 +57,11 @@ function useDisplayed(channel: Channel, messages: ApiMessage[], thread?: string)
     return {
       byId,
       views: [
-        ...messages.map((message) => toChatMessage(message, authorOf)),
+        ...messages.map((message) => toChatMessage(message, authorOf, handles)),
         ...waiting.map((entry) => outgoingToChat(entry, me?.id ?? '')),
       ],
     };
-  }, [channel.id, messages, outbox, thread, authorOf, me?.id]);
+  }, [channel.id, messages, outbox, thread, authorOf, me?.id, handles]);
 }
 
 function Waiting({
@@ -338,6 +341,7 @@ function ChannelHeader({ channel }: { channel: Channel }) {
   }
 
   const manages = channel.role === 'owner' || channel.role === 'manager';
+  const roles = useMemberActions(channel, participants.data);
   const outside = people.filter((person) => !members.some((member) => member.id === person.id));
 
   return (
@@ -413,6 +417,7 @@ function ChannelHeader({ channel }: { channel: Channel }) {
         members={members}
         selfId={me?.id}
         onSelect={(member) => void go.panel({ panel: 'profile', person: member.id })}
+        actionsFor={roles.actionsFor}
       >
         {manages && !channel.archived && (
           <Button
@@ -427,6 +432,7 @@ function ChannelHeader({ channel }: { channel: Channel }) {
           </Button>
         )}
       </MembersDialog>
+      {roles.dialog}
       <PeopleDialog
         open={adding}
         onClose={() => setAdding(false)}

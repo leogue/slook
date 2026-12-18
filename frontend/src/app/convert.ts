@@ -25,6 +25,8 @@ export const isDirect = (channel: Pick<Channel, 'kind'>) => kindOf(channel) === 
 export function toChatMessage(
   message: ApiMessage,
   authorOf: (id: string) => ChatAuthor,
+  /** Group names, to show « @groupe » as a mention when the message notified someone. */
+  handles: string[] = [],
 ): ChatMessage {
   return {
     id: message.id,
@@ -48,7 +50,15 @@ export function toChatMessage(
         : undefined,
     pinned: message.pinned,
     saved: message.saved,
-    mentions: message.mentions.map((id) => authorOf(id).name),
+    mentions: [
+      ...message.mentions.map((id) => authorOf(id).name),
+      ...(message.mention_channel ? [CHANNEL_MENTION] : []),
+      // The server keeps who was notified, not through which group: a known group name
+      // written in a message that notified people is shown as what it was.
+      ...(message.mentions.length
+        ? handles.filter((handle) => isWritten(message.text ?? '', handle))
+        : []),
+    ],
     files: [
       ...(message.file
         ? [
@@ -86,6 +96,19 @@ export function outgoingToChat(entry: Outgoing, me: string): ChatMessage {
       ? [{ id: `${entry.key}-file`, bytes: entry.file.size, name: entry.file.name }]
       : [],
   };
+}
+
+/** Written « @canal » notifies the participants, when the owner of the channel sends it. */
+export const CHANNEL_MENTION = 'canal';
+
+/** « @name » in the text, not followed by more of a word. */
+export function isWritten(text: string, name: string): boolean {
+  let at = text.indexOf(`@${name}`);
+  while (at >= 0) {
+    if (!/[\p{L}\p{N}_-]/u.test(text.charAt(at + name.length + 1))) return true;
+    at = text.indexOf(`@${name}`, at + 1);
+  }
+  return false;
 }
 
 /** People whose « @Name » is still written in the text, the server's limit included. */

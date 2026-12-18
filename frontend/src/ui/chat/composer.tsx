@@ -181,6 +181,11 @@ export function Composer({
                 {person.initials}
               </Avatar>
               <span className="truncate">{person.name}</span>
+              {person.role && (
+                <span className="ml-auto shrink-0 pl-3 text-label-sm text-ink-muted">
+                  {person.role}
+                </span>
+              )}
             </div>
           ))}
         </div>

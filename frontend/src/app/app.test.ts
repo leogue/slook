@@ -2,7 +2,14 @@ import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ChatAuthor, describeFile } from '#ui';
 import type { ApiMessage, Change } from './api';
-import { fileName, initialsOf, mentionedIn } from './convert';
+import {
+  CHANNEL_MENTION,
+  fileName,
+  initialsOf,
+  isWritten,
+  mentionedIn,
+  toChatMessage,
+} from './convert';
 import { safeNext } from './query';
 import { type History, SpaceSession, safeFileName, withReaction } from './session';
 
@@ -189,5 +196,36 @@ describe('files', () => {
     expect(safeFileName('a\nb.txt')).toBe('a_b.txt');
     expect(safeFileName('..')).toBeUndefined();
     expect([...(safeFileName('é'.repeat(300)) ?? '')]).toHaveLength(200);
+  });
+});
+
+describe('channel and group mentions', () => {
+  it('finds a whole name only', () => {
+    expect(isWritten('Merci @produit !', 'produit')).toBe(true);
+    expect(isWritten('Voir @produit-web', 'produit')).toBe(false);
+    expect(isWritten('@produits', 'produit')).toBe(false);
+    expect(isWritten('@produits et @produit', 'produit')).toBe(true);
+  });
+
+  it('shows what notified people', () => {
+    const base = {
+      id: 'm',
+      author_id: 'a',
+      text: 'Point à 10 h @canal, avec @design',
+      created_at: new Date().toISOString(),
+      version: 1,
+      reactions: {},
+      mentions: ['p'],
+      mention_channel: true,
+    } as unknown as ApiMessage;
+    const view = toChatMessage(base, (id) => person(id, 'Paul'), ['design', 'tech']);
+    expect(view.mentions).toEqual(['Paul', CHANNEL_MENTION, 'design']);
+    // A group name in a message that notified no one stays plain text.
+    const quiet = toChatMessage(
+      { ...base, mentions: [], mention_channel: false },
+      (id) => person(id, 'Paul'),
+      ['design'],
+    );
+    expect(quiet.mentions).toEqual([]);
   });
 });

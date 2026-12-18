@@ -3,11 +3,12 @@ import { Attachment } from 'iconoir-react';
 import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { type ChatAuthor, Composer, FileChip, IconButton } from '#ui';
 import type { Channel } from '../app/api';
-import { mentionedIn } from '../app/convert';
+import { CHANNEL_MENTION, isWritten, mentionedIn } from '../app/convert';
 import { isCode } from '../app/errors';
 import { place, type SpaceSession, safeFileName } from '../app/session';
 import { useSpace } from '../app/space';
 import { toast, toastError } from '../app/toast';
+import { useGroups } from './groups';
 
 const MAX_FILE = 8 * 1024 * 1024;
 const MAX_TEXT = 16 * 1024;
@@ -135,12 +136,41 @@ export function MessageBox({
     queryKey: session.key('participants', channel.id),
     queryFn: () => session.api.participants(channel.id),
   });
+  const groups = useGroups();
+  const direct = channel.kind === 'direct' || channel.kind === 'group_direct';
   const mentionable = useMemo(() => {
     const ids = new Set(
       participants.data?.filter((p) => p.kind === 'human' && !p.self).map((p) => p.id),
     );
-    return people.filter((person) => ids.has(person.id));
-  }, [participants.data, people]);
+    const present = people
+      .filter((person) => ids.has(person.id))
+      .map((person) => ({ ...person, role: undefined }));
+    if (direct) return present;
+    // Whole channel: its owner only, as the server allows.
+    const everyone: ChatAuthor[] =
+      channel.role === 'owner'
+        ? [
+            {
+              id: 'channel',
+              name: CHANNEL_MENTION,
+              kind: 'person',
+              initials: '#',
+              role: 'Tous les participants',
+            },
+          ]
+        : [];
+    const teams: ChatAuthor[] = (groups.data ?? []).map((group) => ({
+      id: `group:${group.id}`,
+      name: group.handle,
+      kind: 'person',
+      initials: '@',
+      role:
+        group.members.length === 1
+          ? 'Groupe · 1 personne'
+          : `Groupe · ${group.members.length} personnes`,
+    }));
+    return [...everyone, ...teams, ...present];
+  }, [participants.data, people, groups.data, direct, channel.role]);
 
   function send(written: string) {
     // The server requires a text: a file sent alone is announced by its name.
@@ -152,11 +182,20 @@ export function MessageBox({
       setTimeout(() => draft.change(written));
       return;
     }
+    const named = mentionedIn(text, mentionable);
+    const group = named.find((id) => id.startsWith('group:'))?.slice('group:'.length);
+    const persons = named.filter((id) => id !== 'channel' && !id.startsWith('group:'));
+    const everyone = named.includes('channel') && isWritten(text, CHANNEL_MENTION);
+    // The server takes a group alone: its members are the ones notified.
+    if (group && (persons.length || everyone))
+      toast('Seuls les membres du groupe mentionné seront notifiés.');
     session.send({
       channel: channel.id,
       thread,
       text,
-      mentions: mentionedIn(text, mentionable),
+      mentions: group ? [] : persons,
+      mentionChannel: !group && everyone,
+      mentionGroup: group,
       file: file ?? undefined,
     });
     setFile(null);

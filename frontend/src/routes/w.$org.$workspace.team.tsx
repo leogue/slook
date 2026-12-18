@@ -15,11 +15,12 @@ import {
   ofName,
   TextField,
 } from '#ui';
-import type { Member, Schemas } from '../app/api';
+import type { Group, Member, Schemas } from '../app/api';
 import { recent } from '../app/auth';
 import { roleLabel } from '../app/convert';
 import { useSpace } from '../app/space';
 import { toast, toastError } from '../app/toast';
+import { useGroups } from '../features/groups';
 import { copy } from '../features/message-row';
 import { Loaded, Page, Row, Section } from '../features/page';
 
@@ -37,6 +38,7 @@ function TeamPage() {
         <>
           <InviteSection />
           <MembersSection me={me} />
+          <GroupsSection />
           <SuspendedSection />
         </>
       )}
@@ -411,5 +413,259 @@ function SuspendedSection() {
         )}
       </Loaded>
     </Section>
+  );
+}
+
+const HANDLE = /^[a-z][a-z0-9_-]{0,39}$/;
+const RESERVED = ['here', 'channel', 'everyone'];
+
+/** Why a group name is refused, before the server says it. */
+function handleProblem(handle: string): string | undefined {
+  if (!handle) return undefined;
+  if (RESERVED.includes(handle)) return `« ${handle} » est réservé.`;
+  if (!HANDLE.test(handle))
+    return 'De 1 à 40 caractères : une lettre minuscule, puis minuscules, chiffres, « _ » ou « - ».';
+  return undefined;
+}
+
+/**
+ * Groups are mentioned as « @nom » and receive rights in channels. Only the administration
+ * changes them; guests never belong to one.
+ */
+function GroupsSection() {
+  const { session, members, people } = useSpace();
+  const groups = useGroups();
+  const run = useTeamAction();
+  const [creating, setCreating] = useState(false);
+  const [renaming, setRenaming] = useState<Group | null>(null);
+  const [deleting, setDeleting] = useState<Group | null>(null);
+  const [editing, setEditing] = useState<Group | null>(null);
+  const [handle, setHandle] = useState('');
+  const refresh = () => session.refresh('groups');
+  const eligible = people.filter((person) =>
+    members.some((member) => member.id === person.id && !member.guest),
+  );
+  const named = (group: Group) =>
+    group.members.map((id) => people.find((person) => person.id === id)?.name ?? 'Ancien membre');
+  const problem = handleProblem(handle.trim());
+
+  return (
+    <Section
+      title={`Groupes (${groups.data?.length ?? 0})`}
+      description="Mentionnez un groupe avec « @nom » pour notifier ses membres présents dans le canal. Le propriétaire d’un canal peut aussi lui confier le droit de publier ou de modérer."
+    >
+      <Button
+        size="sm"
+        variant="tonal"
+        className="justify-self-start"
+        onClick={() => {
+          setHandle('');
+          setCreating(true);
+        }}
+      >
+        Créer un groupe
+      </Button>
+      <Loaded query={groups}>
+        {(items) =>
+          items.length === 0 ? (
+            <p className="px-4 py-3 text-ink-muted">Aucun groupe pour l’instant.</p>
+          ) : (
+            <ul>
+              {items.map((group) => (
+                <Row
+                  key={group.id}
+                  actions={
+                    <MemberMenu
+                      name={`@${group.handle}`}
+                      items={[
+                        { label: 'Choisir les membres…', onSelect: () => setEditing(group) },
+                        {
+                          label: 'Renommer…',
+                          onSelect: () => {
+                            setHandle(group.handle);
+                            setRenaming(group);
+                          },
+                        },
+                        {
+                          label: 'Supprimer…',
+                          danger: true,
+                          onSelect: () => setDeleting(group),
+                        },
+                      ]}
+                    />
+                  }
+                >
+                  <span className="grid min-w-0">
+                    <span className="truncate">@{group.handle}</span>
+                    <span className="truncate text-label-sm text-ink-muted">
+                      {group.members.length === 0 ? 'Aucun membre' : named(group).join(', ')}
+                    </span>
+                  </span>
+                </Row>
+              ))}
+            </ul>
+          )
+        }
+      </Loaded>
+
+      <Dialog
+        open={creating || renaming !== null}
+        onClose={() => {
+          setCreating(false);
+          setRenaming(null);
+        }}
+        title={renaming ? `Renommer @${renaming.handle}` : 'Créer un groupe'}
+        description={
+          renaming
+            ? 'Les droits accordés dans les canaux suivent le groupe sous son nouveau nom.'
+            : undefined
+        }
+        closeLabel="Fermer"
+      >
+        <form
+          className="mt-6 grid gap-5"
+          onSubmit={async (event: FormEvent) => {
+            event.preventDefault();
+            const next = handle.trim();
+            if (!next || problem) return;
+            const target = renaming;
+            setCreating(false);
+            setRenaming(null);
+            await run(
+              () =>
+                target ? session.api.renameGroup(target.id, next) : session.api.createGroup(next),
+              target ? 'Groupe renommé' : `Groupe @${next} créé`,
+            );
+            refresh();
+          }}
+        >
+          <TextField
+            data-autofocus
+            label="Nom du groupe"
+            help={problem ?? 'Par exemple « produit » ou « equipe-design ».'}
+            value={handle}
+            maxLength={40}
+            onChange={(event) => setHandle(event.target.value.toLowerCase())}
+          />
+          <div className="flex justify-end">
+            <Button type="submit" disabled={!handle.trim() || problem !== undefined}>
+              {renaming ? 'Renommer' : 'Créer'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        title={`Supprimer @${deleting?.handle ?? ''}`}
+        description="Le groupe et les droits qu’il avait dans les canaux disparaissent. Ses membres gardent leurs participations."
+      >
+        <div className="mt-8 flex justify-end gap-2">
+          <Button variant="text" onClick={() => setDeleting(null)}>
+            Annuler
+          </Button>
+          <Button
+            variant="danger"
+            onClick={async () => {
+              const target = deleting;
+              setDeleting(null);
+              if (!target) return;
+              await run(() => session.api.deleteGroup(target.id), 'Groupe supprimé');
+              refresh();
+            }}
+          >
+            Supprimer
+          </Button>
+        </div>
+      </Dialog>
+
+      {editing && (
+        <GroupMembersDialog
+          group={editing}
+          people={eligible}
+          onClose={() => setEditing(null)}
+          onSaved={refresh}
+        />
+      )}
+    </Section>
+  );
+}
+
+function GroupMembersDialog({
+  group,
+  people,
+  onClose,
+  onSaved,
+}: {
+  group: Group;
+  people: ReturnType<typeof useSpace>['people'];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { session } = useSpace();
+  const [chosen, setChosen] = useState(group.members);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      busy={busy}
+      title={`Membres de @${group.handle}`}
+      description="Les invités ne peuvent pas faire partie d’un groupe. 100 personnes au maximum."
+      closeLabel="Fermer"
+    >
+      <form
+        className="mt-6 grid gap-4"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setBusy(true);
+          try {
+            const added = chosen.filter((id) => !group.members.includes(id));
+            const removed = group.members.filter((id) => !chosen.includes(id));
+            await recent(async () => {
+              for (const id of added) await session.api.groupMember(group.id, id, true);
+              for (const id of removed) await session.api.groupMember(group.id, id, false);
+            });
+            toast('Membres du groupe mis à jour');
+            onClose();
+          } catch (error) {
+            toastError(error);
+          } finally {
+            setBusy(false);
+            onSaved();
+          }
+        }}
+      >
+        <ul className="-mx-2 flex max-h-80 flex-col overflow-y-auto">
+          {people.map((person) => (
+            <li key={person.id}>
+              <Checkbox
+                className="state-layer w-full rounded-md px-2 py-2"
+                checked={chosen.includes(person.id)}
+                disabled={!chosen.includes(person.id) && chosen.length >= 100}
+                onChange={(event) =>
+                  setChosen((current) =>
+                    event.target.checked
+                      ? [...current, person.id]
+                      : current.filter((id) => id !== person.id),
+                  )
+                }
+              >
+                <Avatar label="" seed={person.name} src={person.avatar} size="sm">
+                  {person.initials}
+                </Avatar>
+                <span className="min-w-0 flex-1 truncate text-body-lg">{person.name}</span>
+              </Checkbox>
+            </li>
+          ))}
+        </ul>
+        <div className="flex justify-end">
+          <Button type="submit" disabled={busy}>
+            Enregistrer
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
