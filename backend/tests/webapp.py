@@ -202,6 +202,33 @@ def run(browser, origin, owner, code=None, shots=None, storage=True):
     nora.keyboard.press('Enter')
     received = message(owner, 'le plan est validé')
     expect(received).to_contain_text('modifié')
+    # Only the author reads the earlier versions.
+    expect(button(owner, '(modifié)')).to_have_count(0)
+    button(nora, '(modifié)').click()
+    history = nora.get_by_role('dialog', name='Historique des modifications')
+    expect(history).to_contain_text('le plan est prêt')
+    nora.keyboard.press('Escape')
+
+    # The owner names a manager from the member list, then takes the role back.
+    def manage(item, done):
+        if not owner.get_by_role('dialog', name='Membres de #orion').is_visible():
+            button(owner, re.compile('^Membres')).click()
+        manager = button(owner, 'Gérer Nora Petit')
+        manager.scroll_into_view_if_needed()
+        owner.wait_for_timeout(300)
+        manager.click()
+        owner.get_by_role('menuitem', name=re.compile(item)).click()
+        toast = owner.get_by_text(done)
+        toast.or_(button(owner, 'Utiliser ma passkey')).first.wait_for()
+        confirm_identity(owner)
+        expect(toast).to_be_visible()
+
+    manage('^Nommer gestionnaire', 'Nora Petit gère maintenant le canal')
+    members = owner.get_by_role('dialog', name='Membres de #orion')
+    expect(members.get_by_role('button', name=re.compile('Nora Petit.*Gestion du canal'))).to_be_visible()
+    manage('^Retirer le rôle de gestionnaire', 'Nora Petit n’est plus gestionnaire')
+    expect(members.get_by_text('Gestion du canal')).to_have_count(0)
+    owner.keyboard.press('Escape')
 
     # Thread and its live summary.
     action(owner, received, 'Répondre dans le fil')

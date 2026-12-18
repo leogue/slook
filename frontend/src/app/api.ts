@@ -3,6 +3,7 @@ import { createClient, type Schemas, unwrap } from '@slook/client';
 export type { Schemas } from '@slook/client';
 export type Space = { org: string; workspace: string };
 export type Channel = Schemas['Channel'];
+export type Group = Schemas['Group'];
 export type Member = Schemas['Member'];
 export type ApiMessage = Schemas['Message'];
 export type Change = Schemas['Change'];
@@ -26,6 +27,26 @@ export function spaceApi(space: Space) {
     sync: (after?: number) => unwrap(api.GET(`${W}/sync`, { params: { path, query: { after } } })),
     presence: () => items(unwrap(api.GET(`${W}/presence`, { params: { path } }))),
     members: () => items(unwrap(api.GET(`${W}/members`, { params: { path } }))),
+    groups: () => items(unwrap(api.GET(`${W}/groups`, { params: { path } }))),
+    createGroup: (handle: string) =>
+      unwrap(api.POST(`${W}/groups`, { params: { path }, body: { handle } })),
+    renameGroup: (group: string, handle: string) =>
+      unwrap(
+        api.PATCH(`${W}/groups/{group}`, {
+          params: { path: { ...path, group } },
+          body: { handle },
+        }),
+      ),
+    deleteGroup: (group: string) =>
+      unwrap(api.DELETE(`${W}/groups/{group}`, { params: { path: { ...path, group } } })),
+    groupMember: (group: string, principal: string, member: boolean) => {
+      const params = { params: { path: { ...path, group, principal } } };
+      return unwrap(
+        member
+          ? api.PUT(`${W}/groups/{group}/members/{principal}`, params)
+          : api.DELETE(`${W}/groups/{group}/members/{principal}`, params),
+      );
+    },
     avatar: (principal: string) =>
       unwrap(
         api.GET(`${W}/members/{principal}/avatar`, {
@@ -84,6 +105,37 @@ export function spaceApi(space: Space) {
           params: { path: { ...inChannel(id), principal } },
         }),
       ),
+    /** Archived first; `confirm_seq` is the last message the owner saw. */
+    deleteChannel: (channel: Channel) =>
+      unwrap(
+        api.DELETE(C, {
+          params: {
+            path: inChannel(channel.id),
+            query: { confirm_seq: channel.last_seq },
+            header: version(channel.settings_version),
+          },
+        }),
+      ),
+    groupPermissions: (id: string) =>
+      items(unwrap(api.GET(`${C}/group-permissions`, { params: { path: inChannel(id) } }))),
+    setGroupPermission: (
+      id: string,
+      group: string,
+      rights: { publish: boolean; moderate: boolean },
+    ) =>
+      unwrap(
+        rights.publish || rights.moderate
+          ? api.PUT(`${C}/group-permissions/{group}`, {
+              params: { path: { ...inChannel(id), group } },
+              body: rights,
+            })
+          : api.DELETE(`${C}/group-permissions/{group}`, {
+              params: { path: { ...inChannel(id), group } },
+            }),
+      ),
+    /** Earlier versions of one's own message, newest first. */
+    edits: (id: string, message: string) =>
+      items(unwrap(api.GET(`${M}/edits`, { params: { path: onMessage(id, message) } }))),
     pins: (id: string) => items(unwrap(api.GET(`${C}/pins`, { params: { path: inChannel(id) } }))),
 
     /** Newest first, thread roots only. */
@@ -126,6 +178,8 @@ export function spaceApi(space: Space) {
         text: string;
         thread_id?: string;
         mentions?: string[];
+        mention_channel?: boolean;
+        mention_group_id?: string;
         reference?: { kind: 'forward' | 'quote'; message_id: string; version: number };
       },
     ) =>

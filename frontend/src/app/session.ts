@@ -17,6 +17,10 @@ export type Outgoing = {
   thread?: string;
   text: string;
   mentions: string[];
+  /** Notifies the channel's participants; its owner only. */
+  mentionChannel?: boolean;
+  /** Notifies the participants of a group; alone, never with other mentions. */
+  mentionGroup?: string;
   reference?: Reference;
   file?: File;
   at: Date;
@@ -336,7 +340,12 @@ export class SpaceSession {
 
   // Commands
 
-  send(message: Pick<Outgoing, 'channel' | 'thread' | 'text' | 'mentions' | 'file'>) {
+  send(
+    message: Pick<
+      Outgoing,
+      'channel' | 'thread' | 'text' | 'mentions' | 'mentionChannel' | 'mentionGroup' | 'file'
+    >,
+  ) {
     const entry: Outgoing = {
       ...message,
       key: crypto.randomUUID(),
@@ -370,7 +379,9 @@ export class SpaceSession {
       const { id } = await this.api.post(entry.channel, entry.key, {
         text: entry.text,
         thread_id: entry.thread,
-        mentions: entry.mentions,
+        ...(entry.mentionGroup
+          ? { mention_group_id: entry.mentionGroup }
+          : { mentions: entry.mentions, mention_channel: entry.mentionChannel || undefined }),
       });
       this.#update(entry.key, { status: 'sent', id });
       return id;

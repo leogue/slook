@@ -80,6 +80,8 @@ export type MessageProps = {
   onDownload?: (fileId: string) => void;
   /** Shows a file with its preview; the default card has none. */
   renderFile?: (file: ChatFile) => ReactNode;
+  /** Shows the earlier versions of the current user's own edited message. */
+  onShowEdits?: () => void;
   /** Opens the original of a forwarded message. */
   onOpenForwarded?: () => void;
   /** Names behind a reaction, loaded on hover or focus. */
@@ -118,6 +120,7 @@ export function Message({
   onDownload,
   renderFile,
   onOpenForwarded,
+  onShowEdits,
   peopleOf,
   onPeekReaction,
   onOpenProfile,
@@ -301,9 +304,19 @@ export function Message({
               ) : (
                 <MessageText text={message.text ?? ''} mentions={message.mentions} />
               )}
-              {message.edited && !deleted && (
-                <span className="ml-1.5 text-label-sm text-ink-muted">(modifié)</span>
-              )}
+              {message.edited &&
+                !deleted &&
+                (onShowEdits ? (
+                  <button
+                    type="button"
+                    onClick={onShowEdits}
+                    className="focus-ring ml-1.5 rounded-xs text-label-sm text-ink-muted underline-offset-2 hover:underline"
+                  >
+                    (modifié)
+                  </button>
+                ) : (
+                  <span className="ml-1.5 text-label-sm text-ink-muted">(modifié)</span>
+                ))}
             </p>
           )
         )}

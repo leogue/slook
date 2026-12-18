@@ -1,7 +1,10 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { MoreHoriz } from 'iconoir-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Avatar } from '../components/avatar';
 import { Badge } from '../components/badge';
 import { Dialog } from '../components/dialog';
+import { IconButton } from '../components/icon-button';
+import { Menu, type MenuHandle, type MenuItem } from '../components/menu';
 import { SearchField } from '../components/search-field';
 import { normalize } from './emoji-data';
 import type { ChatAuthor } from './types';
@@ -18,6 +21,8 @@ export type MembersDialogProps = {
   onSelect: (member: ChatAuthor) => void;
   /** Extra actions under the list, e.g. « Ajouter des membres ». */
   children?: ReactNode;
+  /** What the current user may do to a member; no menu when empty. */
+  actionsFor?: (member: ChatAuthor) => MenuItem[];
 };
 
 /** People of a conversation, searchable by name; a row opens the person's profile. */
@@ -29,6 +34,7 @@ export function MembersDialog({
   selfId,
   onSelect,
   children,
+  actionsFor,
 }: MembersDialogProps) {
   const [query, setQuery] = useState('');
 
@@ -68,14 +74,14 @@ export function MembersDialog({
         ) : (
           <ul className="-mx-3 flex max-h-96 flex-col gap-0.5 overflow-y-auto">
             {shown.map((member) => (
-              <li key={member.id}>
+              <li key={member.id} className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => {
                     onClose();
                     onSelect(member);
                   }}
-                  className="state-layer focus-ring flex w-full items-center gap-3 rounded-md px-3 py-2 text-left"
+                  className="state-layer focus-ring flex min-w-0 flex-1 items-center gap-3 rounded-md px-3 py-2 text-left"
                 >
                   <Avatar
                     label=""
@@ -96,6 +102,7 @@ export function MembersDialog({
                     <span className="shrink-0 text-label-sm text-ink-muted">{member.role}</span>
                   )}
                 </button>
+                <MemberActions name={member.name} items={actionsFor?.(member) ?? []} />
               </li>
             ))}
           </ul>
@@ -103,5 +110,23 @@ export function MembersDialog({
         {children}
       </div>
     </Dialog>
+  );
+}
+
+function MemberActions({ name, items }: { name: string; items: MenuItem[] }) {
+  const menu = useRef<MenuHandle>(null);
+  if (items.length === 0) return null;
+  return (
+    <>
+      <IconButton
+        size="sm"
+        label={`Gérer ${name}`}
+        aria-haspopup="menu"
+        onClick={(event) => menu.current?.open(event.currentTarget, 'end')}
+      >
+        <MoreHoriz className="icon" aria-hidden="true" />
+      </IconButton>
+      <Menu ref={menu} label={`Gérer ${name}`} items={items} />
+    </>
   );
 }

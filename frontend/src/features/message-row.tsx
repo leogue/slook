@@ -8,6 +8,8 @@ import {
   Dialog,
   EmojiPicker,
   ForwardDialog,
+  formatDay,
+  formatTime,
   Message,
 } from '#ui';
 import type { ApiMessage, Channel } from '../app/api';
@@ -55,6 +57,7 @@ export function MessageRow({
   const active = picking.use()?.message.id === message.id;
 
   const [peeked, setPeeked] = useState<string>();
+  const [history, setHistory] = useState(false);
   const reactors = useQuery({
     queryKey: session.key('reactors', channel.id, message.id, peeked),
     queryFn: () => api.reactors(channel.id, message.id, peeked ?? ''),
@@ -81,84 +84,90 @@ export function MessageRow({
     );
 
   return (
-    <Message
-      message={
-        original
-          ? {
-              ...view,
-              forwarded: {
-                authorId: original.author_id,
-                source: labelOf(channels?.find((c) => c.id === original.channel_id)),
-                text: original.text,
-                sentAt: new Date(original.created_at),
-              },
-            }
-          : view
-      }
-      author={authorOf(message.author_id)}
-      own={own}
-      position={position}
-      authorOf={authorOf}
-      active={active}
-      onToggleReaction={(emoji) =>
-        writable ? void session.react(channel.id, message, emoji) : explain()
-      }
-      onPickReaction={(anchor) =>
-        writable ? picking.set({ channel, message, anchor }) : explain()
-      }
-      peopleOf={(emoji) =>
-        emoji === peeked
-          ? reactors.data
-              ?.map((person) => (person.self ? 'Vous' : authorOf(person.principal_id).name))
-              .join(', ')
-          : undefined
-      }
-      onPeekReaction={setPeeked}
-      onOpenThread={inThread ? undefined : () => go.panel({ thread: message.thread_id })}
-      onOpenProfile={() => go.panel({ panel: 'profile', person: message.author_id })}
-      onOpenForwarded={
-        original && (() => go.channel(original.channel_id, { message: original.id }))
-      }
-      onEdit={
-        writable && channel.can_post
-          ? (text) =>
-              attempt(async () => {
-                await api.edit(channel.id, message.id, message.version, text);
-                await session.sync(channel.id);
-              })
-          : undefined
-      }
-      onDelete={writable ? () => deleting.set({ channel, message, moderate: false }) : undefined}
-      onModerate={
-        writable && channel.can_moderate
-          ? () => deleting.set({ channel, message, moderate: true })
-          : undefined
-      }
-      onForward={() => forwarding.set({ channel, message })}
-      onTogglePin={
-        writable
-          ? () =>
-              attempt(async () => {
-                await api.pin(channel.id, message.id, !message.pinned);
-                await session.sync(channel.id);
-              })
-          : undefined
-      }
-      onToggleSave={
-        channel.joined ? () => attempt(() => session.save(channel.id, message)) : undefined
-      }
-      onCopyLink={() => copy(linkTo(org, workspace, channel.id, message.id), 'Lien copié')}
-      onCopyText={() => copy(message.text ?? '', 'Message copié')}
-      renderFile={(file) => (
-        <Attachment
-          channel={channel}
-          message={message}
-          file={file}
-          onOpen={() => download(file.id)}
-        />
+    <>
+      <Message
+        message={
+          original
+            ? {
+                ...view,
+                forwarded: {
+                  authorId: original.author_id,
+                  source: labelOf(channels?.find((c) => c.id === original.channel_id)),
+                  text: original.text,
+                  sentAt: new Date(original.created_at),
+                },
+              }
+            : view
+        }
+        author={authorOf(message.author_id)}
+        own={own}
+        position={position}
+        authorOf={authorOf}
+        active={active}
+        onToggleReaction={(emoji) =>
+          writable ? void session.react(channel.id, message, emoji) : explain()
+        }
+        onPickReaction={(anchor) =>
+          writable ? picking.set({ channel, message, anchor }) : explain()
+        }
+        peopleOf={(emoji) =>
+          emoji === peeked
+            ? reactors.data
+                ?.map((person) => (person.self ? 'Vous' : authorOf(person.principal_id).name))
+                .join(', ')
+            : undefined
+        }
+        onPeekReaction={setPeeked}
+        onOpenThread={inThread ? undefined : () => go.panel({ thread: message.thread_id })}
+        onOpenProfile={() => go.panel({ panel: 'profile', person: message.author_id })}
+        onOpenForwarded={
+          original && (() => go.channel(original.channel_id, { message: original.id }))
+        }
+        onShowEdits={own && channel.joined ? () => setHistory(true) : undefined}
+        onEdit={
+          writable && channel.can_post
+            ? (text) =>
+                attempt(async () => {
+                  await api.edit(channel.id, message.id, message.version, text);
+                  await session.sync(channel.id);
+                })
+            : undefined
+        }
+        onDelete={writable ? () => deleting.set({ channel, message, moderate: false }) : undefined}
+        onModerate={
+          writable && channel.can_moderate
+            ? () => deleting.set({ channel, message, moderate: true })
+            : undefined
+        }
+        onForward={() => forwarding.set({ channel, message })}
+        onTogglePin={
+          writable
+            ? () =>
+                attempt(async () => {
+                  await api.pin(channel.id, message.id, !message.pinned);
+                  await session.sync(channel.id);
+                })
+            : undefined
+        }
+        onToggleSave={
+          channel.joined ? () => attempt(() => session.save(channel.id, message)) : undefined
+        }
+        onCopyLink={() => copy(linkTo(org, workspace, channel.id, message.id), 'Lien copié')}
+        onCopyText={() => copy(message.text ?? '', 'Message copié')}
+        renderFile={(file) => (
+          <Attachment
+            channel={channel}
+            message={message}
+            file={file}
+            onOpen={() => download(file.id)}
+          />
+        )}
+        onDownload={(id) => download(id)}
+      />
+      {history && (
+        <EditsDialog channel={channel} message={message} onClose={() => setHistory(false)} />
       )}
-      onDownload={(id) => download(id)}
-    />
+    </>
   );
 
   function download(id: string) {
@@ -277,5 +286,53 @@ export function MessageDialogs() {
         </div>
       </Dialog>
     </>
+  );
+}
+
+/** Earlier versions of one's own message, as only its author may read them. */
+function EditsDialog({
+  channel,
+  message,
+  onClose,
+}: {
+  channel: Channel;
+  message: ApiMessage;
+  onClose: () => void;
+}) {
+  const { session } = useSpace();
+  const edits = useQuery({
+    queryKey: session.key('edits', channel.id, message.id, String(message.version)),
+    queryFn: () => session.api.edits(channel.id, message.id),
+  });
+  const when = (date: Date) => {
+    const day = formatDay(date).toLocaleLowerCase('fr');
+    return `${/^(aujourd|hier)/.test(day) ? day : `le ${day}`} à ${formatTime(date)}`;
+  };
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Historique des modifications"
+      description="Visible par vous seul. Supprimer le message efface aussi ces versions."
+      closeLabel="Fermer"
+      size="lg"
+    >
+      <ol className="mt-6 grid max-h-[60vh] gap-3 overflow-y-auto">
+        <li className="grid gap-1 rounded-md bg-primary-container/40 px-4 py-3">
+          <span className="text-label-sm text-ink-muted">Version actuelle</span>
+          <p className="break-words whitespace-pre-wrap">{message.text}</p>
+        </li>
+        {edits.isPending && <li className="h-16 animate-pulse rounded-md bg-surface-container" />}
+        {edits.isError && <li className="text-ink-muted">L’historique n’a pas pu être chargé.</li>}
+        {edits.data?.map((edit) => (
+          <li key={edit.version} className="grid gap-1 rounded-md bg-surface-container px-4 py-3">
+            <span className="text-label-sm text-ink-muted">
+              Remplacée {when(new Date(edit.replaced_at))}
+            </span>
+            <p className="break-words whitespace-pre-wrap">{edit.text}</p>
+          </li>
+        ))}
+      </ol>
+    </Dialog>
   );
 }
