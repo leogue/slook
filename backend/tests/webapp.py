@@ -244,11 +244,13 @@ def run(browser, origin, owner, code=None, shots=None, storage=True):
         # A click opens the viewer instead of downloading: each page is rendered on demand.
         opener.click()
         viewer = owner.get_by_role('dialog', name='Plan T4.pdf')
-        expect(viewer.get_by_text('Page 1 sur 2')).to_be_visible(timeout=20000)
+        # Pages follow each other: the reader scrolls through them.
+        expect(viewer.get_by_text('2 pages')).to_be_visible(timeout=20000)
         expect(viewer.get_by_role('img', name='Plan T4.pdf, page 1')).to_be_visible()
-        button(owner, 'Page suivante').click()
-        expect(viewer.get_by_role('img', name='Plan T4.pdf, page 2')).to_be_visible(timeout=20000)
-        expect(button(owner, 'Page suivante')).to_be_disabled()
+        page2 = viewer.get_by_role('img', name='Plan T4.pdf, page 2')
+        page2.scroll_into_view_if_needed(timeout=20000)
+        expect(page2).to_be_visible()
+        expect(viewer.get_by_text('2 / 2')).to_be_visible()
         owner.keyboard.press('Escape')
         expect(viewer).to_be_hidden()
         # The same bytes under a misleading name are not shown as a PDF.

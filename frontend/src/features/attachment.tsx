@@ -1,6 +1,7 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type DragEvent, useEffect, useRef, useState } from 'react';
-import { type ChatFile, describeFile, FileCard, FileViewer } from '#ui';
+import { useQuery } from '@tanstack/react-query';
+import { ZoomIn, ZoomOut } from 'iconoir-react';
+import { type DragEvent, type RefObject, useEffect, useRef, useState } from 'react';
+import { type ChatFile, describeFile, FileCard, FileViewer, IconButton } from '#ui';
 import type { ApiMessage, Channel } from '../app/api';
 import { useSpace } from '../app/space';
 
@@ -45,7 +46,8 @@ export function Attachment({
         : session.api.preview(channel.id, message.id, file.id),
     enabled: image || pdf,
     staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
+    retry: 4,
+    retryDelay: (attempt) => 500 * 2 ** attempt,
   });
   const src = useObjectUrl(preview.data, image ? file.mediaType : 'image/png');
   const [viewing, setViewing] = useState(false);
@@ -69,7 +71,11 @@ export function Attachment({
           onDownload={onOpen}
         >
           {src ? (
-            <img src={src} alt={name} className="max-h-full max-w-full object-contain shadow-3" />
+            <img
+              src={src}
+              alt={name}
+              className="max-h-[calc(100dvh-7rem)] max-w-full object-contain shadow-3"
+            />
           ) : (
             <Waiting />
           )}
@@ -81,7 +87,6 @@ export function Attachment({
           message={message}
           file={file}
           name={name}
-          fallback={src}
           onClose={() => setViewing(false)}
           onDownload={onOpen}
         />
@@ -96,13 +101,17 @@ function Waiting() {
   );
 }
 
-/** A PDF page by page, each rendered on demand by the isolated service. */
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+/**
+ * A PDF read by scrolling, all pages one under the other. Each page is rendered by the
+ * isolated service once it comes near the screen, one request at a time.
+ */
 function PdfViewer({
   channel,
   message,
   file,
   name,
-  fallback,
   onClose,
   onDownload,
 }: {
@@ -110,33 +119,47 @@ function PdfViewer({
   message: ApiMessage;
   file: ChatFile;
   name: string;
-  /** The small first page already shown in the conversation. */
-  fallback?: string;
   onClose: () => void;
   onDownload: () => void;
 }) {
   const { session } = useSpace();
-  const cache = useQueryClient();
-  const [current, setCurrent] = useState(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const [count, setCount] = useState<number>();
-  const pageQuery = (page: number) => ({
-    queryKey: session.key('file-page', file.id, String(page)),
-    queryFn: () => session.api.page(channel.id, message.id, file.id, page),
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: 5 * 60_000,
-    retry: false,
-  });
-  const page = useQuery(pageQuery(current));
-  const known = page.data?.count;
+  const [ratio, setRatio] = useState(Math.SQRT2);
+  const [zoom, setZoom] = useState(2);
+  const [current, setCurrent] = useState(0);
+  // The renderer takes one document at a time: pages wait for each other.
+  const load = (page: number) => {
+    const next = queue.current
+      .catch(() => {})
+      .then(() => session.api.page(channel.id, message.id, file.id, page));
+    queue.current = next;
+    return next;
+  };
+  const width = `calc(min(100vw - 2rem, 56rem) * ${ZOOMS[zoom] ?? 1})`;
+  const pages = Array.from({ length: count ?? 1 }, (_, index) => index);
+  // Zooming keeps the page being read at the top of the screen.
+  const reading = useRef(0);
+  reading.current = current;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs on zoom only
   useEffect(() => {
-    if (known) setCount(known);
-  }, [known]);
-  // One page ahead, once this one is there: the renderer handles one document at a time.
-  useEffect(() => {
-    if (page.isSuccess && count !== undefined && current + 1 < count)
-      void cache.prefetchQuery(pageQuery(current + 1));
-  });
-  const src = useObjectUrl(page.data?.png, 'image/png');
+    const element = scroller.current?.querySelector<HTMLElement>(
+      `[data-page="${reading.current}"]`,
+    );
+    if (element && scroller.current && reading.current > 0)
+      scroller.current.scrollTop = element.offsetTop - 80;
+  }, [zoom]);
+  function follow() {
+    const box = scroller.current;
+    if (!box) return;
+    const middle = box.scrollTop + box.clientHeight / 3;
+    let seen = 0;
+    for (const element of box.querySelectorAll<HTMLElement>('[data-page]')) {
+      if (element.offsetTop <= middle) seen = Number(element.dataset.page);
+    }
+    setCurrent(seen);
+  }
   return (
     <FileViewer
       name={name}
@@ -144,27 +167,138 @@ function PdfViewer({
       mediaType={file.mediaType}
       onClose={onClose}
       onDownload={onDownload}
-      pages={{ current, count, onChange: setCurrent }}
+      layout="flow"
+      scrollRef={scroller}
+      onScroll={follow}
+      controls={
+        <>
+          <span className="hidden px-2 text-label text-ink-muted tabular-nums sm:inline">
+            {count === undefined ? 'Chargement…' : `${current + 1} / ${count}`}
+          </span>
+          <span aria-hidden="true" className="mx-1 hidden h-6 w-px bg-outline-soft sm:block" />
+          <IconButton
+            label="Dézoomer"
+            disabled={zoom === 0}
+            onClick={() => setZoom((level) => Math.max(0, level - 1))}
+          >
+            <ZoomOut className="icon" aria-hidden="true" />
+          </IconButton>
+          <button
+            type="button"
+            onClick={() => setZoom(2)}
+            aria-label="Ajuster à la largeur"
+            className="state-layer focus-ring min-w-14 rounded-md px-2 py-1.5 text-label text-ink tabular-nums"
+          >
+            {Math.round((ZOOMS[zoom] ?? 1) * 100)} %
+          </button>
+          <IconButton
+            label="Zoomer"
+            disabled={zoom === ZOOMS.length - 1}
+            onClick={() => setZoom((level) => Math.min(ZOOMS.length - 1, level + 1))}
+          >
+            <ZoomIn className="icon" aria-hidden="true" />
+          </IconButton>
+        </>
+      }
+    >
+      {pages.map((index) => (
+        <PdfPage
+          key={index}
+          index={index}
+          name={name}
+          width={width}
+          ratio={ratio}
+          root={scroller}
+          query={{
+            queryKey: session.key('file-page', file.id, String(index)),
+            queryFn: () => load(index),
+          }}
+          onLoad={(page, shape) => {
+            if (index === 0) {
+              setCount(page.count);
+              setRatio(shape);
+            }
+          }}
+        />
+      ))}
+      {count !== undefined && (
+        <p className="rounded-full bg-surface-raised px-3 py-1 text-label-sm text-ink-muted">
+          {count === 1 ? '1 page' : `${count} pages`}
+        </p>
+      )}
+    </FileViewer>
+  );
+}
+
+function PdfPage({
+  index,
+  name,
+  width,
+  ratio,
+  root,
+  query,
+  onLoad,
+}: {
+  index: number;
+  name: string;
+  width: string;
+  ratio: number;
+  root: RefObject<HTMLDivElement | null>;
+  query: {
+    queryKey: readonly unknown[];
+    queryFn: () => Promise<{ png: Blob; count: number } | null>;
+  };
+  onLoad: (page: { count: number }, ratio: number) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(index === 0);
+  useEffect(() => {
+    const element = box.current;
+    if (near || !element) return;
+    // Rendered a screen ahead, so scrolling rarely meets a blank page.
+    const watch = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { root: root.current, rootMargin: '100% 0px' },
+    );
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, [near, root]);
+  const page = useQuery({
+    ...query,
+    enabled: near,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 5 * 60_000,
+    retry: 3,
+    retryDelay: (attempt) => 500 * 2 ** attempt,
+  });
+  const src = useObjectUrl(page.data?.png, 'image/png');
+  return (
+    <div
+      ref={box}
+      data-page={index}
+      style={{ width, aspectRatio: src ? undefined : `1 / ${ratio}` }}
+      className="relative shrink-0 overflow-hidden bg-surface-raised shadow-3"
     >
       {src ? (
         <img
           src={src}
-          alt={`${name}, page ${current + 1}`}
-          className="max-w-full bg-white shadow-3 sm:max-w-[min(100%,56rem)]"
+          alt={`${name}, page ${index + 1}`}
+          className="block w-full"
+          onLoad={(event) => {
+            const image = event.currentTarget;
+            if (page.data) onLoad(page.data, image.naturalHeight / image.naturalWidth);
+          }}
         />
-      ) : page.isPending ? (
-        <Waiting />
+      ) : page.data === null || page.isError ? (
+        <p className="absolute inset-0 grid place-items-center p-6 text-center text-body text-ink-muted">
+          Cette page ne peut pas être affichée ici. Téléchargez le fichier pour la lire.
+        </p>
       ) : (
-        <div className="grid max-w-md justify-items-center gap-4 text-center">
-          {current === 0 && fallback && (
-            <img src={fallback} alt={`${name}, page 1`} className="max-w-full bg-white shadow-3" />
-          )}
-          <p className="rounded-md bg-surface-raised px-4 py-3 text-body text-ink">
-            Cette page ne peut pas être affichée ici. Téléchargez le fichier pour la lire.
-          </p>
-        </div>
+        <span className="absolute inset-0 animate-pulse bg-surface-container" />
       )}
-    </FileViewer>
+    </div>
   );
 }
 

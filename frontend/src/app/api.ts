@@ -191,16 +191,14 @@ export function spaceApi(space: Space) {
       ),
     /** First page of a PDF as a PNG, or `null` when there is none to show. */
     preview: async (id: string, message: string, file: string) => {
-      try {
-        return await unwrap(
-          api.GET(`${M}/file/{file}/preview`, {
-            params: { path: { ...onMessage(id, message), file } },
-            parseAs: 'blob',
-          }),
-        );
-      } catch {
-        return null;
-      }
+      const { data, response } = await api.GET(`${M}/file/{file}/preview`, {
+        params: { path: { ...onMessage(id, message), file } },
+        parseAs: 'blob',
+      });
+      // No preview for this file. A busy renderer or an outage is worth another try.
+      if (response.status === 404) return null;
+      if (!response.ok || !data) throw new Error(`preview: ${response.status}`);
+      return data;
     },
     /** One page of a PDF for the viewer, with the page count; `null` when it cannot be shown. */
     page: async (id: string, message: string, file: string, page: number) => {
@@ -208,8 +206,12 @@ export function spaceApi(space: Space) {
         params: { path: { ...onMessage(id, message), file }, query: { page } },
         parseAs: 'blob',
       });
+      // Past the end or a PDF the renderer refuses: nothing to show. Anything else (a busy
+      // renderer, an outage) is worth another try.
+      if (response.status === 404) return null;
       const count = Number(response.headers.get('x-page-count'));
-      if (!response.ok || !data || !Number.isInteger(count) || count < 1) return null;
+      if (!response.ok || !data || !Number.isInteger(count) || count < 1)
+        throw new Error(`page ${page}: ${response.status}`);
       return { png: data, count };
     },
     downloadText: (id: string, message: string, document: string) =>
