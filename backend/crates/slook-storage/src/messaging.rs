@@ -528,7 +528,7 @@ impl<'a> Workspace<'a> {
             AND ($4::uuid IS NULL OR thread_id=$4)
             AND (NOT $6 OR NOT EXISTS(SELECT FROM slook.message first WHERE (first.org_id,first.conversation_id,first.thread_id)=
                 (message.org_id,message.conversation_id,message.thread_id) AND first.seq<message.seq))
-            AND ($5::text IS NULL OR search_vector @@ plainto_tsquery('simple',$5)) AND ", $order, " LIMIT 100)
+            AND ($5::text IS NULL OR search_vector @@ slook.search_query($5)) AND ", $order, " LIMIT 100)
             SELECT jsonb_build_object('id',id,'thread_id',thread_id,'author_id',author_id,
             'text',body,'version',version,'seq',seq,'created_at',created_at) || v.view
             FROM page JOIN slook.message_views($1,$2,ARRAY(SELECT id FROM page)) v USING(id) WHERE ", $order)

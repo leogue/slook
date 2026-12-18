@@ -52,17 +52,28 @@ function remember(workspace: string, search: ViewSearch) {
 }
 
 /** Words of a search, as shown in a result: matches stand out. */
+/** Whether a word of the text answers a searched word, as the server does: the start of a
+ *  word, or the same word with an ending (« maquettes » for « maquette » and back). */
+function answers(word: string, terms: string[]) {
+  const folded = fold(word);
+  return terms.some((term) =>
+    term.length < 3
+      ? folded === term
+      : folded.startsWith(term) || (folded.length >= 3 && term.startsWith(folded)),
+  );
+}
+
 export function Highlighted({ text, words }: { text: string; words?: string }) {
-  const terms = (words ?? '')
-    .split(/\s+/)
-    .filter((word) => word.length > 1)
-    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const terms = fold(words ?? '')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
   if (!terms.length) return <>{text}</>;
-  const parts = text.split(new RegExp(`(${terms.join('|')})`, 'giu'));
+  // Odd parts are words, even parts what lies between them.
+  const parts = text.split(/([\p{L}\p{N}]+)/u);
   return (
     <>
       {parts.map((part, index) =>
-        index % 2 ? (
+        index % 2 && answers(part, terms) ? (
           <mark
             // biome-ignore lint/suspicious/noArrayIndexKey: the parts never move.
             key={index}
