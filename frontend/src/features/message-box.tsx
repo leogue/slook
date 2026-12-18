@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { Attachment, Xmark } from 'iconoir-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { type ChatAuthor, Composer, formatBytes, IconButton } from '#ui';
+import { Attachment } from 'iconoir-react';
+import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { type ChatAuthor, Composer, FileChip, IconButton } from '#ui';
 import type { Channel } from '../app/api';
 import { mentionedIn } from '../app/convert';
 import { isCode } from '../app/errors';
-import { place, type SpaceSession } from '../app/session';
+import { place, type SpaceSession, safeFileName } from '../app/session';
 import { useSpace } from '../app/space';
 import { toast, toastError } from '../app/toast';
 
@@ -97,21 +97,40 @@ function useDraft(session: SpaceSession, channel: string, thread?: string) {
   };
 }
 
+export type MessageBoxHandle = {
+  /** Files dropped on the conversation; only the first one is kept. */
+  attach: (files: File[]) => void;
+};
+
 export function MessageBox({
   channel,
   thread,
   label,
   placeholder,
+  ref,
 }: {
   channel: Channel;
   thread?: string;
   label: string;
   placeholder: string;
+  ref?: Ref<MessageBoxHandle>;
 }) {
   const { session, people, me } = useSpace();
   const draft = useDraft(session, channel.id, thread);
   const [file, setFile] = useState<File | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  function take(files: File[]) {
+    const [first] = files;
+    if (!first) return;
+    if (first.size === 0 || first.size > MAX_FILE) {
+      toast('Choisissez un fichier non vide de 8 Mo au maximum.');
+      return;
+    }
+    // The server keeps one file per message.
+    if (files.length > 1) toast('Un seul fichier par message : le premier est joint.');
+    setFile(first);
+  }
+  useImperativeHandle(ref, () => ({ attach: take }));
   const participants = useQuery({
     queryKey: session.key('participants', channel.id),
     queryFn: () => session.api.participants(channel.id),
@@ -125,7 +144,7 @@ export function MessageBox({
 
   function send(written: string) {
     // The server requires a text: a file sent alone is announced by its name.
-    const text = written || file?.name.slice(0, 200) || '';
+    const text = written || (file && (safeFileName(file.name) ?? 'Fichier')) || '';
     if (!text) return;
     if (new TextEncoder().encode(text).length > MAX_TEXT) {
       toast('Ce message est trop long. Raccourcissez-le ou joignez un fichier.');
@@ -145,14 +164,24 @@ export function MessageBox({
   }
 
   return (
-    <div className="shrink-0 px-3 pb-2 sm:px-6">
+    // Files pasted into the field below.
+    <div
+      className="shrink-0 px-3 pb-2 sm:px-6"
+      onPaste={(event) => {
+        const files = [...event.clipboardData.files];
+        if (!files.length) return;
+        event.preventDefault();
+        take(files);
+      }}
+    >
       {file && (
-        <div className="mb-2 flex w-fit max-w-full items-center gap-2 rounded-md bg-surface-container py-1 pr-1 pl-4">
-          <span className="truncate text-label text-ink">{file.name}</span>
-          <span className="shrink-0 text-label-sm text-ink-muted">{formatBytes(file.size)}</span>
-          <IconButton size="sm" label="Retirer le fichier" onClick={() => setFile(null)}>
-            <Xmark className="icon" aria-hidden="true" />
-          </IconButton>
+        <div className="mb-2">
+          <FileChip
+            name={file.name}
+            bytes={file.size}
+            type={file.type}
+            onRemove={() => setFile(null)}
+          />
         </div>
       )}
       <Composer
@@ -175,12 +204,9 @@ export function MessageBox({
               hidden
               aria-label="Fichier à joindre"
               onChange={(event) => {
-                const chosen = event.target.files?.[0];
+                const chosen = [...(event.target.files ?? [])];
                 event.target.value = '';
-                if (!chosen) return;
-                if (chosen.size === 0 || chosen.size > MAX_FILE) {
-                  toast('Choisissez un fichier non vide de 8 Mo au maximum.');
-                } else setFile(chosen);
+                take(chosen);
               }}
             />
             <IconButton label="Joindre un fichier" onClick={() => picker.current?.click()}>

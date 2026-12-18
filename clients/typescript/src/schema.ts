@@ -618,7 +618,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Joindre un fichier binaire */
+        /**
+         * Joindre un fichier binaire
+         * @description Le serveur déduit `media_type` des premiers octets (PDF, PNG, JPEG, GIF, WebP, ZIP, texte UTF-8, sinon `application/octet-stream`).
+         */
         put: operations["uploadFile"];
         post?: never;
         delete?: never;
@@ -640,6 +643,26 @@ export interface paths {
         post?: never;
         /** Retirer un fichier */
         delete: operations["deleteFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file/{file}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Aperçu d’une page d’un PDF
+         * @description Sans `page` : PNG de la première page, au plus 800 pixels de côté, rendu une fois par le service PDFium isolé puis conservé. Avec `page` (à partir de 0) : la page demandée pour la visionneuse, au plus 1 600 pixels de côté, rendue à chaque demande et non conservée ; l’en-tête `X-Page-Count` donne le nombre de pages. `404` pour un fichier qui n’est pas un PDF, une page au-delà de la fin, ou si le rendu est désactivé ou refusé : afficher le fichier sans aperçu.
+         */
+        get: operations["previewFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1848,6 +1871,10 @@ export interface components {
             bytes: number;
             /** Format: uuid */
             id: string;
+            /** @enum {string} */
+            media_type: "application/pdf" | "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/zip" | "text/plain" | "application/octet-stream";
+            /** @description Nom donné au dépôt, vide s’il n’y en a pas. */
+            name: string;
             sha256: string;
         };
         SuspendedMember: {
@@ -3557,7 +3584,10 @@ export interface operations {
     };
     uploadFile: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Nom affiché du fichier : sans chemin, sans caractère de contrôle ni d’inversion de sens. Le type ne dépend jamais du nom. */
+                name?: string;
+            };
             header?: never;
             path: {
                 channel: string;
@@ -3653,6 +3683,41 @@ export interface operations {
             401: components["responses"]["E401"];
             403: components["responses"]["E403"];
             404: components["responses"]["E404"];
+            503: components["responses"]["E503"];
+        };
+    };
+    previewFile: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                channel: string;
+                file: string;
+                message: string;
+                org: string;
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Succès. */
+            200: {
+                headers: {
+                    /** @description Nombre de pages, seulement avec `page`. */
+                    "X-Page-Count"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": Blob;
+                };
+            };
+            400: components["responses"]["E400"];
+            401: components["responses"]["E401"];
+            404: components["responses"]["E404"];
+            429: components["responses"]["E429"];
             503: components["responses"]["E503"];
         };
     };

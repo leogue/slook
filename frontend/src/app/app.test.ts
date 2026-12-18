@@ -1,10 +1,10 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ChatAuthor } from '#ui';
+import { type ChatAuthor, describeFile } from '#ui';
 import type { ApiMessage, Change } from './api';
 import { fileName, initialsOf, mentionedIn } from './convert';
 import { safeNext } from './query';
-import { type History, SpaceSession, withReaction } from './session';
+import { type History, SpaceSession, safeFileName, withReaction } from './session';
 
 const person = (id: string, name: string): ChatAuthor => ({
   id,
@@ -161,5 +161,33 @@ describe('SpaceSession', () => {
     await vi.waitFor(() => expect(session.outbox.get()).toEqual([]));
     expect(api.post).toHaveBeenCalledTimes(1);
     expect(api.upload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('files', () => {
+  it('shows what the bytes are, not what the name claims', () => {
+    expect(describeFile('Plan.pdf', 'application/pdf')).toEqual({ kind: 'pdf', label: 'PDF' });
+    expect(describeFile('photo.jpg', 'image/jpeg')).toEqual({ kind: 'image', label: 'Image JPEG' });
+    expect(describeFile('Budget.xlsx', 'application/zip')).toEqual({
+      kind: 'sheet',
+      label: 'Feuille Excel',
+    });
+    expect(describeFile('notes.csv', 'text/plain').kind).toBe('sheet');
+    // A renamed executable never looks like a PDF or an image.
+    expect(describeFile('facture.pdf', 'application/octet-stream').kind).toBe('other');
+    expect(describeFile('photo.png', 'application/zip')).toEqual({
+      kind: 'archive',
+      label: 'Archive ZIP',
+    });
+    expect(describeFile('rapport.docx').label).toBe('Document Word');
+  });
+
+  it('sends a name the server accepts', () => {
+    expect(safeFileName('  Plan T4.pdf ')).toBe('Plan T4.pdf');
+    expect(safeFileName('../secret/plan.pdf')).toBe('.._secret_plan.pdf');
+    expect(safeFileName('facture\u202efdp.exe')).toBe('facture_fdp.exe');
+    expect(safeFileName('a\nb.txt')).toBe('a_b.txt');
+    expect(safeFileName('..')).toBeUndefined();
+    expect([...(safeFileName('é'.repeat(300)) ?? '')]).toHaveLength(200);
   });
 });

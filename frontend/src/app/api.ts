@@ -174,10 +174,10 @@ export function spaceApi(space: Space) {
       const params = { params: { path: onMessage(id, message) } };
       return unwrap(on ? api.PUT(`${M}/save`, params) : api.DELETE(`${M}/save`, params));
     },
-    upload: (id: string, message: string, file: Blob) =>
+    upload: (id: string, message: string, file: Blob, name?: string) =>
       unwrap(
         api.PUT(`${M}/file`, {
-          params: { path: onMessage(id, message) },
+          params: { path: onMessage(id, message), query: name ? { name } : {} },
           // The contract describes raw bytes; the generated type is a Blob.
           body: new Blob([file], { type: 'application/octet-stream' }),
         }),
@@ -189,6 +189,29 @@ export function spaceApi(space: Space) {
           parseAs: 'blob',
         }),
       ),
+    /** First page of a PDF as a PNG, or `null` when there is none to show. */
+    preview: async (id: string, message: string, file: string) => {
+      try {
+        return await unwrap(
+          api.GET(`${M}/file/{file}/preview`, {
+            params: { path: { ...onMessage(id, message), file } },
+            parseAs: 'blob',
+          }),
+        );
+      } catch {
+        return null;
+      }
+    },
+    /** One page of a PDF for the viewer, with the page count; `null` when it cannot be shown. */
+    page: async (id: string, message: string, file: string, page: number) => {
+      const { data, response } = await api.GET(`${M}/file/{file}/preview`, {
+        params: { path: { ...onMessage(id, message), file }, query: { page } },
+        parseAs: 'blob',
+      });
+      const count = Number(response.headers.get('x-page-count'));
+      if (!response.ok || !data || !Number.isInteger(count) || count < 1) return null;
+      return { png: data, count };
+    },
     downloadText: (id: string, message: string, document: string) =>
       unwrap(
         api.GET(`${M}/attachment/{document}`, {

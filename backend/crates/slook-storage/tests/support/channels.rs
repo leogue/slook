@@ -95,7 +95,11 @@ async fn channel_administration() {
         .post(c, key(302), None, "notice".into())
         .await
         .unwrap();
-    let Reservation::Pending(blob) = carol.reserve_file(c, msg, 4, &[7; 32]).await.unwrap() else {
+    let Reservation::Pending(blob) = carol
+        .reserve_file(c, msg, 4, &[7; 32], "", "application/octet-stream")
+        .await
+        .unwrap()
+    else {
         panic!()
     };
     assert_eq!(
