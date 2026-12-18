@@ -1,6 +1,6 @@
 import { unwrap } from '@slook/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams } from '@tanstack/react-router';
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import {
   Bell,
   Bookmark,
@@ -34,7 +34,6 @@ import {
   Menu,
   type MenuHandle,
   type MenuItem,
-  SearchField,
   SidebarSection,
   Toast,
 } from '#ui';
@@ -46,13 +45,14 @@ import { useSpace } from '../app/space';
 import { applyTheme, isDark, theme } from '../app/theme';
 import { toast, toastError, toasts } from '../app/toast';
 import { AddChannelDialog, PeopleDialog } from './channel-dialogs';
-import { type Panel, useGo } from './navigation';
+import { useGo, type View, type ViewSearch } from './navigation';
 import { Onboarding } from './onboarding';
+import { SearchPalette, SearchTrigger } from './search';
 
 /** Top bar, conversations and the inset panel holding the page. */
 export function Shell({ children }: { children: ReactNode }) {
   const { session, channels } = useSpace();
-  const { channel } = useParams({ strict: false });
+  const { channel, view } = useParams({ strict: false });
   const navigate = useNavigate();
   const ended = session.ended.use();
   const unread = (channels ?? []).some((c) => c.joined && !c.muted && (c.unread ?? 0) > 0);
@@ -74,12 +74,13 @@ export function Shell({ children }: { children: ReactNode }) {
       <TopBar />
       <ConnectionNotice />
       <div className="flex min-h-0">
-        <Sidebar alone={channel === undefined} />
+        <Sidebar alone={channel === undefined && view === undefined} />
         {/* The content sits in an inset panel, on top of the app background. */}
         <div className="relative flex min-w-0 flex-1 overflow-hidden border-t border-outline-soft bg-surface md:rounded-tl-md md:border-l">
           {children}
         </div>
       </div>
+      <SearchPalette />
       <ConfirmIdentity />
       <Onboarding />
       <AppToast />
@@ -178,46 +179,16 @@ export function ConfirmIdentity() {
 }
 
 function TopBar() {
-  const go = useGo();
-  const field = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState('');
+  const { view } = useParams({ strict: false });
+  const search = useSearch({ strict: false }) as ViewSearch;
   theme.use();
   const dark = isDark();
-
-  // ⌘K or Ctrl+K focuses the search from anywhere.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        field.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   return (
     <header className="grid h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3 md:grid-cols-[1fr_minmax(0,28rem)_1fr]">
       <SpaceSwitcher />
       <search className="flex min-w-0 justify-center">
-        <form
-          className="w-full max-w-md"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (query.trim()) void go.panel({ panel: 'search', q: query.trim().slice(0, 256) });
-          }}
-        >
-          <SearchField
-            ref={field}
-            size="sm"
-            shortcut="⌘K"
-            label="Rechercher dans les messages"
-            placeholder="Rechercher"
-            maxLength={256}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </form>
+        <SearchTrigger current={view === 'search' ? search : undefined} />
       </search>
       <IconButton
         size="sm"
@@ -249,7 +220,7 @@ type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
 function Sidebar({ alone }: { alone: boolean }) {
   const { session, channels = [], nameOf, me, people } = useSpace();
-  const { channel: activeId } = useParams({ strict: false });
+  const { channel: activeId, view: activeView } = useParams({ strict: false });
   const go = useGo();
   const [collapsed, setCollapsed] = useState(savedCollapsed);
   const [adding, setAdding] = useState(false);
@@ -317,14 +288,18 @@ function Sidebar({ alone }: { alone: boolean }) {
       }))}
     />
   );
-  const shortcut = (panel: Panel, label: string, Icon: Icon, count = 0) => (
+  const shortcut = (view: View, label: string, Icon: Icon, count = 0) => (
     <li>
       <button
         type="button"
-        onClick={() => void go.panel({ panel })}
-        className="state-layer motion-shape focus-ring flex h-9 w-full items-center gap-2 rounded-sm px-2.5 text-left text-body text-ink enabled:active:rounded-xs"
+        aria-current={activeView === view ? 'page' : undefined}
+        onClick={() => void go.view(view)}
+        className={`state-layer motion-shape focus-ring flex h-9 w-full items-center gap-2 rounded-sm px-2.5 text-left text-body text-ink enabled:active:rounded-xs ${activeView === view ? 'bg-ink/8 font-semibold' : ''}`}
       >
-        <Icon className="icon size-[18px] text-ink-muted" aria-hidden="true" />
+        <Icon
+          className={`icon size-[18px] ${activeView === view ? '' : 'text-ink-muted'}`}
+          aria-hidden="true"
+        />
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {count > 0 && (
           <span className="grid h-5 min-w-5 place-items-center rounded-pill bg-primary px-1.5 text-label-sm text-on-primary tabular-nums">

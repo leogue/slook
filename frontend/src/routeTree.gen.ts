@@ -18,6 +18,7 @@ import { Route as WOrgWorkspaceIndexRouteImport } from './routes/w.$org.$workspa
 import { Route as WOrgWorkspaceSettingsRouteImport } from './routes/w.$org.$workspace.settings'
 import { Route as WOrgWorkspaceTeamRouteImport } from './routes/w.$org.$workspace.team'
 import { Route as WOrgWorkspaceCChannelRouteImport } from './routes/w.$org.$workspace.c.$channel'
+import { Route as WOrgWorkspaceVViewRouteImport } from './routes/w.$org.$workspace.v.$view'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -64,6 +65,11 @@ const WOrgWorkspaceCChannelRoute = WOrgWorkspaceCChannelRouteImport.update({
   path: '/c/$channel',
   getParentRoute: () => WOrgWorkspaceRoute,
 } as any)
+const WOrgWorkspaceVViewRoute = WOrgWorkspaceVViewRouteImport.update({
+  id: '/v/$view',
+  path: '/v/$view',
+  getParentRoute: () => WOrgWorkspaceRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -75,6 +81,7 @@ export interface FileRoutesByFullPath {
   '/w/$org/$workspace/team': typeof WOrgWorkspaceTeamRoute
   '/w/$org/$workspace/': typeof WOrgWorkspaceIndexRoute
   '/w/$org/$workspace/c/$channel': typeof WOrgWorkspaceCChannelRoute
+  '/w/$org/$workspace/v/$view': typeof WOrgWorkspaceVViewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -85,6 +92,7 @@ export interface FileRoutesByTo {
   '/w/$org/$workspace/team': typeof WOrgWorkspaceTeamRoute
   '/w/$org/$workspace': typeof WOrgWorkspaceIndexRoute
   '/w/$org/$workspace/c/$channel': typeof WOrgWorkspaceCChannelRoute
+  '/w/$org/$workspace/v/$view': typeof WOrgWorkspaceVViewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -97,6 +105,7 @@ export interface FileRoutesById {
   '/w/$org/$workspace/team': typeof WOrgWorkspaceTeamRoute
   '/w/$org/$workspace/': typeof WOrgWorkspaceIndexRoute
   '/w/$org/$workspace/c/$channel': typeof WOrgWorkspaceCChannelRoute
+  '/w/$org/$workspace/v/$view': typeof WOrgWorkspaceVViewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -110,6 +119,7 @@ export interface FileRouteTypes {
     | '/w/$org/$workspace/team'
     | '/w/$org/$workspace/'
     | '/w/$org/$workspace/c/$channel'
+    | '/w/$org/$workspace/v/$view'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -120,6 +130,7 @@ export interface FileRouteTypes {
     | '/w/$org/$workspace/team'
     | '/w/$org/$workspace'
     | '/w/$org/$workspace/c/$channel'
+    | '/w/$org/$workspace/v/$view'
   id:
     | '__root__'
     | '/'
@@ -131,6 +142,7 @@ export interface FileRouteTypes {
     | '/w/$org/$workspace/team'
     | '/w/$org/$workspace/'
     | '/w/$org/$workspace/c/$channel'
+    | '/w/$org/$workspace/v/$view'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -206,6 +218,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WOrgWorkspaceCChannelRouteImport
       parentRoute: typeof WOrgWorkspaceRoute
     }
+    '/w/$org/$workspace/v/$view': {
+      id: '/w/$org/$workspace/v/$view'
+      path: '/v/$view'
+      fullPath: '/w/$org/$workspace/v/$view'
+      preLoaderRoute: typeof WOrgWorkspaceVViewRouteImport
+      parentRoute: typeof WOrgWorkspaceRoute
+    }
   }
 }
 
@@ -214,6 +233,7 @@ interface WOrgWorkspaceRouteChildren {
   WOrgWorkspaceTeamRoute: typeof WOrgWorkspaceTeamRoute
   WOrgWorkspaceIndexRoute: typeof WOrgWorkspaceIndexRoute
   WOrgWorkspaceCChannelRoute: typeof WOrgWorkspaceCChannelRoute
+  WOrgWorkspaceVViewRoute: typeof WOrgWorkspaceVViewRoute
 }
 
 const WOrgWorkspaceRouteChildren: WOrgWorkspaceRouteChildren = {
@@ -221,6 +241,7 @@ const WOrgWorkspaceRouteChildren: WOrgWorkspaceRouteChildren = {
   WOrgWorkspaceTeamRoute: WOrgWorkspaceTeamRoute,
   WOrgWorkspaceIndexRoute: WOrgWorkspaceIndexRoute,
   WOrgWorkspaceCChannelRoute: WOrgWorkspaceCChannelRoute,
+  WOrgWorkspaceVViewRoute: WOrgWorkspaceVViewRoute,
 }
 
 const WOrgWorkspaceRouteWithChildren = WOrgWorkspaceRoute._addFileChildren(
