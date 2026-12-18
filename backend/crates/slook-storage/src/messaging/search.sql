@@ -1,16 +1,19 @@
-WITH eligible AS NOT MATERIALIZED (
+WITH wanted AS MATERIALIZED (
+    -- Each word: a word starting with it, or the same French stem; accents and case aside.
+    SELECT slook.search_query($3) AS query
+), eligible AS NOT MATERIALIZED (
     SELECT m.* FROM slook.message m JOIN slook.conversation c ON (c.org_id,c.id)=(m.org_id,m.conversation_id)
     WHERE m.org_id=$1 AND c.workspace_id=$2 AND m.body IS NOT NULL
       AND ($4::uuid IS NULL OR m.conversation_id=$4)
       AND ($5::uuid IS NULL OR m.author_id=$5)
       AND ($6::uuid IS NULL OR m.thread_id=$6)
 ), matches AS (
-    SELECT id,NULL::uuid AS file_id,NULL::integer AS page,ts_rank_cd(search_vector,plainto_tsquery('simple',$3)) AS weight
-    FROM eligible WHERE search_vector @@ plainto_tsquery('simple',$3)
+    SELECT id,NULL::uuid AS file_id,NULL::integer AS page,ts_rank_cd(search_vector,(SELECT query FROM wanted)) AS weight
+    FROM eligible WHERE search_vector @@ (SELECT query FROM wanted)
     UNION ALL
-    SELECT m.id,p.file_id,p.page,ts_rank_cd(p.search_vector,plainto_tsquery('simple',$3))
+    SELECT m.id,p.file_id,p.page,ts_rank_cd(p.search_vector,(SELECT query FROM wanted))
     FROM eligible m JOIN slook.pdf_page p ON (p.org_id,p.message_id,p.version)=(m.org_id,m.id,m.version)
-    WHERE p.search_vector @@ plainto_tsquery('simple',$3)
+    WHERE p.search_vector @@ (SELECT query FROM wanted)
 ), lexical AS (
     SELECT id,file_id,page,row_number() OVER (ORDER BY weight DESC,id) AS rank FROM (
         SELECT DISTINCT ON (id) * FROM matches ORDER BY id,weight DESC,page

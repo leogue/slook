@@ -50,6 +50,56 @@ async fn message_tools() {
 
 #[tokio::test]
 #[ignore = "sh backend/test-postgres.sh"]
+async fn search_finds_what_people_type() {
+    let (_owner, app, _) = setup("slook_search_test").await;
+    let alice = Workspace::new(&app, HUMAN.try_into().unwrap(), workspace(A));
+    let other = Workspace::new(&app, HUMAN.try_into().unwrap(), workspace(B));
+    let public = alice.create("Public", false).await.unwrap();
+    // What people type: plural or singular, accents and case aside, the start of a word.
+    let mockups = alice
+        .post(
+            public,
+            key(91),
+            None,
+            "Les maquettes de la Réunion INC-427".into(),
+        )
+        .await
+        .unwrap();
+    for query in [
+        "maquette",
+        "MAQUETTES",
+        "maq",
+        "reunion",
+        "réunions",
+        "inc-427",
+        "INC 427",
+        "maquette réunion",
+    ] {
+        let found = alice.search(query, None, None, None, None).await.unwrap();
+        assert_eq!(found.len(), 1, "{query}");
+        assert_eq!(found[0]["id"], mockups.to_string(), "{query}");
+    }
+    for query in ["maquette absente", "ma", "zz", "!!!"] {
+        assert!(
+            alice
+                .search(query, None, None, None, None)
+                .await
+                .unwrap()
+                .is_empty(),
+            "{query}"
+        );
+    }
+    assert!(
+        other
+            .search("maquette", None, None, None, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+#[ignore = "sh backend/test-postgres.sh"]
 async fn posts_replies_revisions_and_revocation() {
     // A long scenario: keep its state on the heap, not on the test thread's stack.
     Box::pin(posts_scenario()).await;

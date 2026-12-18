@@ -39,4 +39,16 @@ describe('matching', () => {
     ]);
     expect(container.querySelector('b')).toBeNull();
   });
+
+  it('highlights whole words, endings and accents aside', () => {
+    const { container } = render(
+      <p>
+        <Highlighted text="Les Maquettes de la réunion, mai" words="maquette reunions ma" />
+      </p>,
+    );
+    expect([...container.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual([
+      'Maquettes',
+      'réunion',
+    ]);
+  });
 });

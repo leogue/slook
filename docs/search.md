@@ -8,7 +8,9 @@ Une référence comme `INC-427` appelle une correspondance littérale. « Pourqu
 
 La [requête SQL](../backend/crates/slook-storage/src/messaging/search.sql) combine FTS `simple` et cosinus exact par RRF, dans un seul instantané sous RLS. Les deux branches partagent les mêmes filtres d’espace, de canal, d’auteur et de fil. La [migration 8](../backend/migrations/0008_search.sql) exclut les directs de la vectorisation, vérifie la révision à l’insertion et purge les projections lors des éditions et suppressions. Les tests injectent des vecteurs synthétiques sous le rôle de migration. L’application n’a pas de droit d’écriture directe sur les tables de projections.
 
-Il n’y a pas encore de worker d’indexation, de filtre temporel ou de priorité dédiée aux identifiants. Les tests vérifient le cloisonnement et la fusion, pas la pertinence sémantique.
+La [migration 32](../backend/migrations/0032_search_text.sql) indexe chaque texte trois fois : mots tels qu’écrits, sans accents ni majuscules, et leurs racines françaises. Chaque mot de la question doit correspondre, soit à un début de mot (trois lettres au moins), soit à la même racine. « maquette » trouve donc « Maquettes », « reunion » trouve « Réunion », « maq » trouve « maquettes » ; `INC-427` reste exact. Les mots vides (« le », « de ») ne sont cherchés que tels quels.
+
+Sans modèle configuré, la recherche est seulement lexicale : l’interface n’envoie pas `clipstral`, et les projections ne sont calculées qu’à la demande de l’auteur. Il n’y a pas encore de worker d’indexation, de filtre temporel ou de priorité dédiée aux identifiants. Les tests vérifient le cloisonnement et la fusion, pas la pertinence sémantique.
 
 ## Clipstral local facultatif
 
