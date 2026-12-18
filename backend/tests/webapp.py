@@ -286,6 +286,23 @@ def run(browser, origin, owner, code=None, shots=None, storage=True):
         fake = message(owner, 'faux.pdf')
         expect(fake.get_by_role('button', name=re.compile('^Télécharger faux.pdf, Fichier'))).to_be_visible()
         expect(fake.locator('img')).to_have_count(0)
+        # Several files in one message, each with its own card, in the order chosen.
+        nora.get_by_label('Fichier à joindre').first.set_input_files([
+            {'name': 'notes-a.txt', 'mimeType': 'text/plain', 'buffer': b'premier'},
+            {'name': 'notes-b.txt', 'mimeType': 'text/plain', 'buffer': b'second'},
+        ])
+        expect(button(nora, 'Retirer notes-a.txt')).to_be_visible()
+        expect(button(nora, 'Retirer notes-b.txt')).to_be_visible()
+        button(nora, 'Envoyer').first.click()
+        both = message(owner, 'notes-b.txt')
+        cards = both.get_by_role('button', name=re.compile('^Télécharger notes-'))
+        expect(cards).to_have_count(2)
+        expect(cards.first).to_have_accessible_name(re.compile('^Télécharger notes-a.txt'))
+        with owner.expect_download() as download:
+            cards.last.click()
+        assert download.value.suggested_filename == 'notes-b.txt', download.value.suggested_filename
+        with open(download.value.path(), 'rb') as file:
+            assert file.read() == b'second'
         shot(owner, '05-files')
 
     # What was being written follows the person to another page.

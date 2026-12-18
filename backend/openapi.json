@@ -6700,7 +6700,7 @@
         "tags": [
           "fichiers"
         ],
-        "summary": "Joindre un fichier binaire",
+        "summary": "Ajouter un fichier",
         "parameters": [
           {
             "name": "org",
@@ -6808,7 +6808,7 @@
             "$ref": "#/components/responses/E503"
           }
         },
-        "description": "Le serveur déduit `media_type` des premiers octets (PDF, PNG, JPEG, GIF, WebP, ZIP, texte UTF-8, sinon `application/octet-stream`)."
+        "description": "Le serveur déduit `media_type` des premiers octets (PDF, PNG, JPEG, GIF, WebP, ZIP, texte UTF-8, sinon `application/octet-stream`). Un message garde jusqu’à 10 fichiers : chaque dépôt d’un contenu différent en ajoute un, le même contenu renvoie le même `id`. Au-delà de 10, `422`."
       }
     },
     "/v1/organizations/{org}/workspaces/{workspace}/channels/{channel}/messages/{message}/file/{file}": {
@@ -8362,7 +8362,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Premier élément de `files`, conservé pour les clients antérieurs."
           },
           "reference": {
             "oneOf": [
@@ -8410,6 +8411,14 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "files": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/StoredFile"
+            },
+            "description": "Fichiers prêts du message, dans l’ordre de dépôt (10 au plus)."
           }
         },
         "required": [
@@ -8424,6 +8433,7 @@
           "reactions",
           "attachment",
           "file",
+          "files",
           "reference",
           "mentions",
           "mention_channel",
@@ -9275,7 +9285,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Premier élément de `files`, conservé pour les clients antérieurs."
           },
           "reference": {
             "oneOf": [
@@ -9319,6 +9330,14 @@
                 "type": "null"
               }
             ]
+          },
+          "files": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/StoredFile"
+            },
+            "description": "Fichiers prêts du message, dans l’ordre de dépôt (10 au plus)."
           }
         },
         "required": [
@@ -9332,6 +9351,7 @@
           "reactions",
           "attachment",
           "file",
+          "files",
           "reference",
           "mentions",
           "mention_channel",
@@ -9397,7 +9417,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Premier élément de `files`, conservé pour les clients antérieurs."
           },
           "reference": {
             "oneOf": [
@@ -9445,6 +9466,14 @@
                 "type": "null"
               }
             ]
+          },
+          "files": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/StoredFile"
+            },
+            "description": "Fichiers prêts du message, dans l’ordre de dépôt (10 au plus)."
           }
         },
         "required": [
@@ -9458,6 +9487,7 @@
           "reactions",
           "attachment",
           "file",
+          "files",
           "reference",
           "mentions",
           "mention_channel",

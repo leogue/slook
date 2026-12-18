@@ -259,6 +259,7 @@ async fn posts_scenario() {
         Err(Error::Invisible)
     );
     Box::pin(previews(&alice, &bob, &other, private, private_post, blob)).await;
+    Box::pin(several_files(&alice, &bob, &other, private)).await;
     let generation = "clipstral-0123456789abcdef0123456789abcdef01234567";
     let embedding = [0.03125_f32; 1024];
     let multimodal = Some((generation, embedding.as_slice()));
@@ -1136,4 +1137,113 @@ async fn previews(
     // Deleting the message releases the file, preview included.
     assert_eq!(alice.collect_files(None).await.unwrap(), vec![pdf]);
     alice.collect_files(Some(pdf)).await.unwrap();
+}
+
+/// Up to ten files per message, in upload order; the same content comes back as the same file.
+async fn several_files(
+    alice: &Workspace<'_>,
+    bob: &Workspace<'_>,
+    other: &Workspace<'_>,
+    private: Uuid,
+) {
+    use slook_storage::messaging::files::Reservation;
+    let post = alice
+        .post(private, key(4343), None, "Trois pièces".into())
+        .await
+        .unwrap();
+    let mut ids = Vec::new();
+    for n in 0..10u8 {
+        let Reservation::Pending(id) = alice
+            .reserve_file(
+                private,
+                post,
+                4,
+                &[60 + n; 32],
+                &format!("piece-{n}.txt"),
+                "text/plain",
+            )
+            .await
+            .unwrap()
+        else {
+            panic!()
+        };
+        alice.finish_file(private, post, id, false).await.unwrap();
+        ids.push(id);
+    }
+    // The same bytes again: the same file, not an eleventh.
+    assert!(matches!(
+        alice.reserve_file(private, post, 4, &[60; 32], "copie.txt", "text/plain").await.unwrap(),
+        Reservation::Existing(id) if id == ids[0]
+    ));
+    assert_eq!(
+        alice
+            .reserve_file(private, post, 4, &[99; 32], "onze.txt", "text/plain")
+            .await
+            .err(),
+        Some(Error::Invalid)
+    );
+    let view = bob.message(private, post).await.unwrap();
+    let listed: Vec<String> = view["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| file["id"].as_str().unwrap().to_owned())
+        .collect();
+    let mut expected: Vec<String> = ids.iter().map(Uuid::to_string).collect();
+    expected.sort();
+    assert_eq!(listed, expected);
+    assert_eq!(view["file"]["id"], expected[0].as_str());
+    assert_eq!(view["files"][3]["name"], "piece-3.txt");
+    // Removing one keeps the others, and frees a place.
+    alice
+        .finish_file(private, post, ids[1], true)
+        .await
+        .unwrap();
+    assert_eq!(
+        bob.message(private, post).await.unwrap()["files"]
+            .as_array()
+            .unwrap()
+            .len(),
+        9
+    );
+    let Reservation::Pending(late) = alice
+        .reserve_file(private, post, 4, &[99; 32], "onze.txt", "text/plain")
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    // Someone else cannot add to the message.
+    assert!(
+        bob.reserve_file(private, post, 4, &[98; 32], "intrus.txt", "text/plain")
+            .await
+            .is_err()
+    );
+    // Another organization, then a person removed from the channel, see none of them.
+    assert_eq!(
+        other.message(private, post).await.err(),
+        Some(Error::Invisible)
+    );
+    assert!(other.file_metadata(private, post, ids[2]).await.is_err());
+    alice.channel_member(private, key(10), false).await.unwrap();
+    assert!(bob.message(private, post).await.is_err());
+    assert!(bob.file_metadata(private, post, ids[2]).await.is_err());
+    alice.channel_member(private, key(10), true).await.unwrap();
+    // Out of the way of the search counts that follow, files released.
+    alice.abandon_file(private, post, late).await.unwrap();
+    alice.revise(private, post, 1, None).await.unwrap();
+    // Released eight at a time.
+    let mut released = 0;
+    loop {
+        let batch = alice.collect_files(None).await.unwrap();
+        if batch.is_empty() {
+            break;
+        }
+        for id in batch {
+            alice.collect_files(Some(id)).await.unwrap();
+            released += 1;
+        }
+    }
+    // The abandoned reservation waits out its delay: a late S3 write may still land.
+    assert_eq!(released, 10);
 }

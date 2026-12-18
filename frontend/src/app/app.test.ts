@@ -5,6 +5,7 @@ import type { ApiMessage, Change } from './api';
 import {
   CHANNEL_MENTION,
   fileName,
+  filesText,
   initialsOf,
   isWritten,
   mentionedIn,
@@ -34,6 +35,7 @@ const message = (id: string, seq: number, over: Partial<ApiMessage> = {}): ApiMe
   reference: null,
   attachment: null,
   file: null,
+  files: [],
   pinned: false,
   saved: false,
   thread: { reply_count: 0, last_reply_at: null, author_ids: [] },
@@ -164,14 +166,38 @@ describe('SpaceSession', () => {
       return { id: 'mine' };
     }) as never;
     api.upload = vi.fn().mockRejectedValue(new TypeError('offline')) as never;
-    session.send({ channel: 'c', text: 'a.txt', mentions: [], file: new File(['x'], 'a.txt') });
+    session.send({ channel: 'c', text: 'a.txt', mentions: [], files: [new File(['x'], 'a.txt')] });
     await vi.waitFor(() => expect(session.outbox.get()).toEqual([]));
     expect(api.post).toHaveBeenCalledTimes(1);
     expect(api.upload).toHaveBeenCalledTimes(1);
   });
+
+  it('sends every file in order and only tries the missing ones again', async () => {
+    const { session, api, log, load } = open();
+    await load();
+    api.post = vi.fn(async () => {
+      log.push(change('created', message('mine', 3), 3));
+      return { id: 'mine' };
+    }) as never;
+    const upload = vi.fn(async (_c: string, _m: string, file: File) => {
+      if (file.name === 'b.txt') throw new TypeError('offline');
+      return { id: file.name };
+    });
+    api.upload = upload as never;
+    const files = ['a.txt', 'b.txt', 'c.txt'].map((name) => new File(['x'], name));
+    session.send({ channel: 'c', text: '3 fichiers', mentions: [], files });
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(3));
+    expect(upload.mock.calls.map((call) => call[2].name)).toEqual(['a.txt', 'b.txt', 'c.txt']);
+    expect(api.post).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('files', () => {
+  it('announces files sent alone by name or by number', () => {
+    expect(filesText(['Plan.pdf'])).toBe('Plan.pdf');
+    expect(filesText(['a.png', 'b.png', 'c.pdf'])).toBe('3 fichiers');
+  });
+
   it('shows what the bytes are, not what the name claims', () => {
     expect(describeFile('Plan.pdf', 'application/pdf')).toEqual({ kind: 'pdf', label: 'PDF' });
     expect(describeFile('photo.jpg', 'image/jpeg')).toEqual({ kind: 'image', label: 'Image JPEG' });
@@ -217,6 +243,7 @@ describe('channel and group mentions', () => {
       reactions: {},
       mentions: ['p'],
       mention_channel: true,
+      files: [],
     } as unknown as ApiMessage;
     const view = toChatMessage(base, (id) => person(id, 'Paul'), ['design', 'tech']);
     expect(view.mentions).toEqual(['Paul', CHANNEL_MENTION, 'design']);

@@ -3,14 +3,16 @@ import { Attachment } from 'iconoir-react';
 import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { type ChatAuthor, Composer, FileChip, IconButton } from '#ui';
 import type { Channel } from '../app/api';
-import { CHANNEL_MENTION, isWritten, mentionedIn } from '../app/convert';
+import { CHANNEL_MENTION, filesText, isWritten, mentionedIn } from '../app/convert';
 import { isCode } from '../app/errors';
-import { place, type SpaceSession, safeFileName } from '../app/session';
+import { place, type SpaceSession } from '../app/session';
 import { useSpace } from '../app/space';
 import { toast, toastError } from '../app/toast';
 import { useGroups } from './groups';
 
 const MAX_FILE = 8 * 1024 * 1024;
+/** The server keeps at most this many files per message. */
+const MAX_FILES = 10;
 const MAX_TEXT = 16 * 1024;
 const SAVE_AFTER_MS = 800;
 
@@ -118,18 +120,22 @@ export function MessageBox({
 }) {
   const { session, people, me } = useSpace();
   const draft = useDraft(session, channel.id, thread);
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const picker = useRef<HTMLInputElement>(null);
-  function take(files: File[]) {
-    const [first] = files;
-    if (!first) return;
-    if (first.size === 0 || first.size > MAX_FILE) {
-      toast('Choisissez un fichier non vide de 8 Mo au maximum.');
-      return;
-    }
-    // The server keeps one file per message.
-    if (files.length > 1) toast('Un seul fichier par message : le premier est joint.');
-    setFile(first);
+  function take(chosen: File[]) {
+    const fitting = chosen.filter((file) => file.size > 0 && file.size <= MAX_FILE);
+    if (fitting.length < chosen.length)
+      toast(
+        chosen.length === 1
+          ? 'Choisissez un fichier non vide de 8 Mo au maximum.'
+          : 'Les fichiers vides ou de plus de 8 Mo sont ignorés.',
+      );
+    const same = (a: File, b: File) =>
+      a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+    const added = fitting.filter((file) => !files.some((kept) => same(kept, file)));
+    if (files.length + added.length > MAX_FILES)
+      toast(`${MAX_FILES} fichiers au plus par message.`);
+    setFiles([...files, ...added].slice(0, MAX_FILES));
   }
   useImperativeHandle(ref, () => ({ attach: take }));
   const participants = useQuery({
@@ -173,8 +179,8 @@ export function MessageBox({
   }, [participants.data, people, groups.data, direct, channel.role]);
 
   function send(written: string) {
-    // The server requires a text: a file sent alone is announced by its name.
-    const text = written || (file && (safeFileName(file.name) ?? 'Fichier')) || '';
+    // The server requires a text: files sent alone are announced by name or by number.
+    const text = written || (files.length ? filesText(files.map((file) => file.name)) : '');
     if (!text) return;
     if (new TextEncoder().encode(text).length > MAX_TEXT) {
       toast('Ce message est trop long. Raccourcissez-le ou joignez un fichier.');
@@ -196,9 +202,9 @@ export function MessageBox({
       mentions: group ? [] : persons,
       mentionChannel: !group && everyone,
       mentionGroup: group,
-      file: file ?? undefined,
+      files,
     });
-    setFile(null);
+    setFiles([]);
     draft.clear();
   }
 
@@ -213,15 +219,19 @@ export function MessageBox({
         take(files);
       }}
     >
-      {file && (
-        <div className="mb-2">
-          <FileChip
-            name={file.name}
-            bytes={file.size}
-            type={file.type}
-            onRemove={() => setFile(null)}
-          />
-        </div>
+      {files.length > 0 && (
+        <ul aria-label="Fichiers joints" className="mb-2 flex flex-wrap gap-2">
+          {files.map((file, index) => (
+            <li key={`${file.name}-${file.size}-${file.lastModified}`}>
+              <FileChip
+                name={file.name}
+                bytes={file.size}
+                type={file.type}
+                onRemove={() => setFiles((current) => current.filter((_, at) => at !== index))}
+              />
+            </li>
+          ))}
+        </ul>
       )}
       <Composer
         value={draft.text}
@@ -233,13 +243,14 @@ export function MessageBox({
         label={label}
         placeholder={placeholder}
         mentionable={mentionable}
-        allowEmpty={file !== null}
+        allowEmpty={files.length > 0}
         onSend={send}
         actions={
           <>
             <input
               ref={picker}
               type="file"
+              multiple
               hidden
               aria-label="Fichier à joindre"
               onChange={(event) => {

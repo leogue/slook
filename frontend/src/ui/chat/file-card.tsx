@@ -169,6 +169,8 @@ export type FileCardProps = {
   onOpen?: () => void;
   /** Opens the file in the viewer; without it, a click downloads. */
   onView?: () => void;
+  /** Smaller, for a message with several files side by side. */
+  compact?: boolean;
 };
 
 /** A file in a message: icon by kind, name, kind and size, then a preview when there is one. */
@@ -180,6 +182,7 @@ export function FileCard({
   previewPending,
   onOpen,
   onView,
+  compact = false,
 }: FileCardProps) {
   const { kind, label } = describeFile(name, mediaType);
   const meta = `${label} · ${formatBytes(bytes)}`;
@@ -203,7 +206,10 @@ export function FileCard({
             <img
               src={preview.src}
               alt={preview.alt}
-              className="max-h-80 max-w-full object-contain sm:max-w-md"
+              className={clsx(
+                'max-w-full object-contain',
+                compact ? 'max-h-48 sm:max-w-64' : 'max-h-80 sm:max-w-md',
+              )}
             />
           ) : (
             <span className="block h-48 w-72 animate-pulse" />
@@ -218,7 +224,12 @@ export function FileCard({
     );
   }
   return (
-    <div className="w-full max-w-md overflow-hidden rounded-md border border-outline-soft bg-surface-container">
+    <div
+      className={clsx(
+        'overflow-hidden rounded-md border border-outline-soft bg-surface-container',
+        compact ? 'w-72 max-w-full' : 'w-full max-w-md',
+      )}
+    >
       <div className="flex items-center pr-2">
         <button
           type="button"
@@ -242,7 +253,10 @@ export function FileCard({
             onClick={primary}
             tabIndex={-1}
             aria-hidden="true"
-            className="block max-h-72 w-full cursor-zoom-in overflow-hidden border-t border-outline-soft"
+            className={clsx(
+              'block w-full cursor-zoom-in overflow-hidden border-t border-outline-soft',
+              compact ? 'max-h-40' : 'max-h-72',
+            )}
           >
             <img src={preview.src} alt="" className="w-full object-cover object-top" />
           </button>

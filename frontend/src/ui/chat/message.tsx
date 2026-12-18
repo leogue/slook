@@ -79,7 +79,7 @@ export type MessageProps = {
   onModerate?: () => void;
   onDownload?: (fileId: string) => void;
   /** Shows a file with its preview; the default card has none. */
-  renderFile?: (file: ChatFile) => ReactNode;
+  renderFile?: (file: ChatFile, compact: boolean) => ReactNode;
   /** Shows the earlier versions of the current user's own edited message. */
   onShowEdits?: () => void;
   /** Opens the original of a forwarded message. */
@@ -329,21 +329,25 @@ export function Message({
           />
         )}
 
-        {!deleted &&
-          message.files?.map((file) => (
-            <Fragment key={file.id}>
-              {renderFile ? (
-                renderFile(file)
-              ) : (
-                <FileCard
-                  name={file.name ?? 'Fichier'}
-                  bytes={file.bytes}
-                  mediaType={file.mediaType}
-                  onOpen={() => onDownload?.(file.id)}
-                />
-              )}
-            </Fragment>
-          ))}
+        {!deleted && message.files?.length ? (
+          <div className="flex flex-wrap items-start gap-2">
+            {message.files.map((file, _, all) => (
+              <Fragment key={file.id}>
+                {renderFile ? (
+                  renderFile(file, all.length > 1)
+                ) : (
+                  <FileCard
+                    name={file.name ?? 'Fichier'}
+                    bytes={file.bytes}
+                    mediaType={file.mediaType}
+                    compact={all.length > 1}
+                    onOpen={() => onDownload?.(file.id)}
+                  />
+                )}
+              </Fragment>
+            ))}
+          </div>
+        ) : null}
 
         {message.status === 'sending' && (
           <p className="text-label-sm text-ink-muted" aria-live="polite">

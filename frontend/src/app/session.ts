@@ -22,7 +22,8 @@ export type Outgoing = {
   /** Notifies the participants of a group; alone, never with other mentions. */
   mentionGroup?: string;
   reference?: Reference;
-  file?: File;
+  /** Sent one after the other once the message exists; 10 at most. */
+  files?: File[];
   at: Date;
   status: 'sending' | 'failed' | 'sent';
   /** Known once the server accepted the message. */
@@ -343,7 +344,7 @@ export class SpaceSession {
   send(
     message: Pick<
       Outgoing,
-      'channel' | 'thread' | 'text' | 'mentions' | 'mentionChannel' | 'mentionGroup' | 'file'
+      'channel' | 'thread' | 'text' | 'mentions' | 'mentionChannel' | 'mentionGroup' | 'files'
     >,
   ) {
     const entry: Outgoing = {
@@ -389,7 +390,7 @@ export class SpaceSession {
     this.#posting.set(entry.channel, post);
     try {
       const id = await post;
-      if (entry.file) await this.#attach(entry.channel, id, entry.file);
+      if (entry.files?.length) await this.#attach(entry.channel, id, entry.files);
     } catch (error) {
       this.#update(entry.key, { status: 'failed' });
       toastError(error);
@@ -400,16 +401,31 @@ export class SpaceSession {
     await this.sync(entry.channel).catch(() => {});
   }
 
-  /** The message stays even when its file does not go through: only the file is tried again. */
-  async #attach(channel: string, id: string, file: File) {
-    try {
-      await this.api.upload(channel, id, file, safeFileName(file.name));
-    } catch {
-      toast('Le message est envoyé, mais pas son fichier.', {
-        label: 'Réessayer',
-        onClick: () => void this.#attach(channel, id, file).then(() => this.sync(channel)),
-      });
+  /**
+   * One after the other, in the order chosen. The message stays even when a file does not go
+   * through: only the missing ones are tried again.
+   */
+  async #attach(channel: string, id: string, files: File[]) {
+    const missing: File[] = [];
+    for (const file of files) {
+      try {
+        await this.api.upload(channel, id, file, safeFileName(file.name));
+      } catch {
+        missing.push(file);
+      }
+      // Each file shows up as soon as it is there.
+      if (files.length > 1) await this.sync(channel).catch(() => {});
     }
+    if (!missing.length) return;
+    toast(
+      missing.length === files.length && files.length === 1
+        ? 'Le message est envoyé, mais pas son fichier.'
+        : `Le message est envoyé, mais pas ${missing.length === 1 ? 'un de ses fichiers' : `${missing.length} de ses fichiers`}.`,
+      {
+        label: 'Réessayer',
+        onClick: () => void this.#attach(channel, id, missing).then(() => this.sync(channel)),
+      },
+    );
   }
 
   /** Shown at once; the server's version replaces it, whether it accepts or refuses. */

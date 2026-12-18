@@ -81,3 +81,16 @@ Proposition, à valider avant tout code :
 5. **SCIM 2.0.** Création, modification et suspension des personnes depuis l’annuaire. Une suspension SCIM révoque sessions et participations comme une suspension manuelle, dans la même transaction.
 
 Coût : un second chemin d’entrée à auditer, la gestion des secrets et certificats des fournisseurs, des tests d’isolation sur les liens d’annuaire (table avec `org_id` et RLS forcée) et des quotas. Écarté : connexion par lien e-mail ou mot de passe, rapprochement automatique par adresse, organisation partagée par défaut entre inconnus.
+
+## ADR-017 — Plusieurs fichiers par message (proposé)
+
+Jusqu’ici, un message portait au plus un fichier S3 (index unique `one_file_per_message`). Une capture d’écran accompagnée d’un PDF demandait deux messages.
+
+Décision proposée :
+
+1. **Limite.** Jusqu’à 10 fichiers prêts ou en cours par message, 8 Mio chacun. Le onzième est refusé (`422`). La limite borne la taille d’une ligne d’historique et le coût d’un message pour le stockage.
+2. **Un contenu, un fichier.** L’unicité passe de `(org_id, message_id)` à `(org_id, message_id, digest)`. Renvoyer les mêmes octets restitue le même fichier : une nouvelle tentative après une coupure ne crée pas de doublon.
+3. **Dépôts séparés.** Le message est publié d’abord, puis chaque fichier est déposé par son propre `PUT`, comme avant. Pas d’envoi groupé atomique : un fichier qui échoue n’empêche pas les autres, et le client ne propose à nouveau que ceux qui manquent. `change_file` verrouille le message pour compter les dépôts concurrents l’un après l’autre.
+4. **Contrat additif.** `files` (ordre de dépôt) s’ajoute aux messages, changements et exports ; `file` reste égal au premier. Les clients antérieurs continuent d’afficher un fichier.
+
+Limites : la projection visuelle Clipstral reste unique par message (`PRIMARY KEY (org_id, message_id, modality)`) ; seule la dernière image indexée d’un message est cherchable par l’image, alors que chaque PDF garde ses pages. Écarté : un envoi multipart unique, qui obligerait à tout recommencer pour un seul fichier en échec, et des pièces jointes sans limite.

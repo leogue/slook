@@ -133,7 +133,12 @@ async ([org, workspace, code, archive, pdf]) => {
     check(stored.ok, 'S3 PUT ' + stored.status);
     const { id: fileId } = await stored.json();
     check((await (await putFile(binary)).json()).id === fileId, 'S3 replay');
-    check((await putFile(new Uint8Array([5]))).status === 409, 'S3 conflict');
+    // Different bytes add a second file to the same message; removing it leaves the first.
+    const second = await putFile(new Uint8Array([5]));
+    check(second.ok, 'second file ' + second.status);
+    const { id: secondId } = await second.json();
+    check(secondId !== fileId, 'second file is distinct');
+    await request('DELETE', `${filePath}/${secondId}`, undefined, 204);
     const blobPath = `${filePath}/${fileId}`;
     const downloaded = await fetch(blobPath);
     check(downloaded.ok && downloaded.headers.get('Content-Disposition').startsWith('attachment;'), 'S3 download');
