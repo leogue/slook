@@ -495,41 +495,42 @@ function ThreadPanel({
       label="Fil de discussion"
       closeLabel="Fermer le fil"
       onClose={() => void go.panel({})}
+      actions={
+        channel.joined &&
+        state.isSuccess && (
+          <Tooltip
+            side="bottom"
+            align="end"
+            content={
+              following
+                ? 'Vous êtes notifié de chaque nouvelle réponse. Ce fil figure dans « Fils suivis », en haut de la barre latérale.'
+                : 'Être notifié de chaque nouvelle réponse. Le fil s’ajoute à « Fils suivis », en haut de la barre latérale.'
+            }
+          >
+            <Button
+              size="sm"
+              variant="text"
+              aria-pressed={following}
+              onClick={() =>
+                void session.api
+                  .follow(channel.id, thread, !following)
+                  .then(() => session.refresh('following'))
+                  .catch(toastError)
+              }
+            >
+              {following ? (
+                <EyeClosed className="icon" aria-hidden="true" />
+              ) : (
+                <Eye className="icon" aria-hidden="true" />
+              )}
+              {following ? 'Ne plus suivre' : 'Suivre ce fil'}
+            </Button>
+          </Tooltip>
+        )
+      }
     >
       <div className="relative flex min-h-0 flex-1 flex-col" {...(canAttach ? drop.handlers : {})}>
         {drop.over && <DropOverlay label="Déposer pour joindre au fil" />}
-        {channel.joined && state.isSuccess && (
-          <div className="flex justify-end px-3 pt-2">
-            <Tooltip
-              side="bottom"
-              align="end"
-              content={
-                following
-                  ? 'Vous êtes notifié de chaque nouvelle réponse. Ce fil figure dans « Fils suivis », en haut de la barre latérale.'
-                  : 'Être notifié de chaque nouvelle réponse. Le fil s’ajoute à « Fils suivis », en haut de la barre latérale.'
-              }
-            >
-              <Button
-                size="sm"
-                variant="text"
-                aria-pressed={following}
-                onClick={() =>
-                  void session.api
-                    .follow(channel.id, thread, !following)
-                    .then(() => session.refresh('following'))
-                    .catch(toastError)
-                }
-              >
-                {following ? (
-                  <EyeClosed className="icon" aria-hidden="true" />
-                ) : (
-                  <Eye className="icon" aria-hidden="true" />
-                )}
-                {following ? 'Ne plus suivre' : 'Suivre ce fil'}
-              </Button>
-            </Tooltip>
-          </div>
-        )}
         {query.isPending ? (
           <p role="status" className="grid flex-1 place-content-center text-ink-muted">
             Chargement…

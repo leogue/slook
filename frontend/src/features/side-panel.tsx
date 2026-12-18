@@ -25,12 +25,15 @@ export function SidePanel({
   label = title,
   closeLabel,
   onClose,
+  actions,
   children,
 }: {
   title: string;
   subtitle?: string;
   label?: string;
   closeLabel: string;
+  /** Buttons for the panel's content, just before the close button. */
+  actions?: ReactNode;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -69,6 +72,7 @@ export function SidePanel({
           <h2 className="truncate font-display text-title">{title}</h2>
           {subtitle && <p className="truncate text-label-sm text-ink-muted">{subtitle}</p>}
         </div>
+        {actions}
         <IconButton label={closeLabel} onClick={onClose}>
           <Xmark className="icon" aria-hidden="true" />
         </IconButton>
